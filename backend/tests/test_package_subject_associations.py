@@ -324,6 +324,8 @@ def test_entitlement_endpoint_returns_itemized_purchase_snapshot(client, db_sess
     assert item["classes_remaining"] == 21
     assert item["completed_classes"] == 1
     assert item["scheduled_classes"] == 1
+    assert item["classes_scheduled_total"] == 1
+    assert item["student_email"] == student.email
     assert item["class_records"][0]["topic"] == "Algebra"
     assert item["class_records"][0]["teacher_name"] == "Package Teacher"
     assert item["amount"] == "50000.00"
