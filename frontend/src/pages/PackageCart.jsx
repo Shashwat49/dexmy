@@ -65,7 +65,7 @@ export default function PackageCart() {
 
   const checkoutLine = (line) => {
     const path = `/checkout/package?package=${encodeURIComponent(line.packageId)}&currency=${line.currency}&subject=${encodeURIComponent(line.subjectId)}&cartKey=${encodeURIComponent(line.key)}`;
-    if (!user) navigate(`/login?next=${encodeURIComponent("/checkout/cart")}`);
+    if (!user) navigate(`/login?next=${encodeURIComponent(path)}`);
     else navigate(path);
   };
 
@@ -89,7 +89,7 @@ export default function PackageCart() {
             <section className="space-y-4" aria-label="Cart items">
               {lines.map((line) => <article key={line.key} className="rounded-2xl border border-chalk-faint bg-panel p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div><p className="text-xs font-semibold uppercase tracking-wider text-brand-gold">{line.subject?.name || "Subject unavailable"}</p><h2 className="mt-1 text-lg font-semibold">{line.pkg?.name || "Package unavailable"}</h2><p className="mt-1 text-sm text-chalk-muted">{line.eligible ? `${line.classes} classes · ${line.currency} ${formatMoney(Number(line.pkg.price), line.currency)} per class` : "This package is no longer available for the selected subject/currency."}</p></div>
+                  <div><p className="text-xs font-semibold uppercase tracking-wider text-brand-gold">{line.subject?.name || "Subject unavailable"}</p><h2 className="mt-1 text-lg font-semibold">{line.pkg?.name || "Package unavailable"}</h2><p className="mt-1 text-sm text-chalk-muted">{line.eligible ? `${line.classes} classes · ${formatMoney(Number(line.pkg.price), line.currency)} per class` : "This package is no longer available for the selected subject/currency."}</p></div>
                   <button type="button" onClick={() => removePackageFromCart(line.key)} className="text-sm font-semibold text-red-300 underline underline-offset-4">Remove</button>
                 </div>
                 <label className="mt-4 block text-xs font-medium text-chalk-muted">
