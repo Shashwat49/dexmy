@@ -5,6 +5,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 
 from app.models.booking import Booking, BookingStatus
+from app.models.external_class_record import ExternalClassRecord
 from app.models.package import PackagePlan, StudentPackage
 from app.models.payment import Payment, PaymentStatus
 from app.models.teacher import Subject
@@ -270,6 +271,41 @@ def test_entitlement_endpoint_returns_itemized_purchase_snapshot(client, db_sess
     package.payment_id = payment.id
     package.selected_subject_id = math.id
     package.classes_used = 4
+    teacher = User(
+        id=uuid.uuid4(),
+        email=f"package-teacher-{uuid.uuid4()}@test.com",
+        password_hash="unused",
+        role=UserRole.teacher,
+        full_name="Package Teacher",
+        is_active=True,
+        email_verified=True,
+    )
+    db_session.add(teacher)
+    db_session.flush()
+    scheduled_booking = Booking(
+        id=uuid.uuid4(),
+        student_id=student.id,
+        subject_id=math.id,
+        student_package_id=package.id,
+        scheduled_at=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+        booking_ends_at=datetime(2026, 12, 1, 10, 55, tzinfo=timezone.utc),
+        duration_minutes=55,
+        status=BookingStatus.confirmed,
+        price=Decimal("2000.00"),
+    )
+    completed_record = ExternalClassRecord(
+        id=uuid.uuid4(),
+        student_id=student.id,
+        teacher_id=teacher.id,
+        student_package_id=package.id,
+        subject="Math",
+        topic="Algebra",
+        started_at=datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc),
+        ended_at=datetime(2026, 11, 27, 10, 55, tzinfo=timezone.utc),
+        duration_minutes=55,
+        status="completed",
+    )
+    db_session.add_all([scheduled_booking, completed_record])
     db_session.commit()
 
     response = client.get(
@@ -285,6 +321,10 @@ def test_entitlement_endpoint_returns_itemized_purchase_snapshot(client, db_sess
     assert item["total_classes"] == 25
     assert item["classes_used"] == 4
     assert item["classes_remaining"] == 21
+    assert item["completed_classes"] == 1
+    assert item["scheduled_classes"] == 1
+    assert item["class_records"][0]["topic"] == "Algebra"
+    assert item["class_records"][0]["teacher_name"] == "Package Teacher"
     assert item["amount"] == "50000.00"
 
 
