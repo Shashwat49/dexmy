@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getPackageEntitlements, getPackageInvoice } from "../../api/packagePayments";
+import { buildSchedulingWhatsAppUrl } from "../../utils/whatsappScheduling";
 
 const money = (amount, currency) => {
   if (amount == null) return "—";
@@ -117,6 +118,18 @@ export default function MyLearningPackages() {
 
   useEffect(() => { load(); }, [load]);
 
+  const packagesToSchedule = items.filter((item) => {
+    if (item.status !== "active" || item.is_unlimited) return false;
+    return Number(item.classes_scheduled_total || 0) < Number(item.total_classes || 0);
+  });
+  const classesToSchedule = packagesToSchedule.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.total_classes || 0) - Number(item.classes_scheduled_total || 0)),
+    0,
+  );
+  const schedulingWhatsAppUrl = packagesToSchedule.length
+    ? buildSchedulingWhatsAppUrl(packagesToSchedule)
+    : "";
+
   const downloadInvoice = async (paymentId) => {
     if (downloadingPaymentId) return;
     setDownloadingPaymentId(paymentId);
@@ -146,6 +159,20 @@ export default function MyLearningPackages() {
         <p className="mt-1 text-sm text-chalk-muted">Each purchase is shown separately with its own class balance.</p>
       </header>
       <main className="flex-1 overflow-auto px-5 py-6 sm:px-8 sm:py-8">
+        {!loading && packagesToSchedule.length > 0 && (
+          <section className="mb-6 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 p-5 sm:p-6">
+            <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">Welcome to Dexmy</p>
+            <h2 className="mt-1 text-lg font-semibold">Let’s schedule your classes</h2>
+            <p className="mt-2 text-sm leading-6 text-chalk-muted">
+              {classesToSchedule} {classesToSchedule === 1 ? "class is" : "classes are"} still waiting to be scheduled across {packagesToSchedule.length} active package{packagesToSchedule.length === 1 ? "" : "s"}.
+              Send Dexmy the package details below and the team can arrange them through the existing scheduling process.
+            </p>
+            <a href={schedulingWhatsAppUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-xl bg-[#25D366] px-4 py-3 text-sm font-bold text-[#082b16] hover:brightness-105">
+              Send message to Dexmy
+            </a>
+            <p className="mt-2 text-xs text-chalk-muted">WhatsApp opens with a prepared message. You still need to press Send; opening WhatsApp does not notify Dexmy.</p>
+          </section>
+        )}
         {error && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"><span>{error}</span><button type="button" onClick={load} className="font-semibold underline">Retry</button></div>}
         {loading ? <p role="status" className="text-sm text-chalk-muted">Loading your packages…</p> : items.length === 0 ? (
           <section className="mx-auto max-w-xl rounded-2xl border border-chalk-faint bg-panel p-8 text-center">
