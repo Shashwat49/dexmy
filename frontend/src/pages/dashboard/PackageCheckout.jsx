@@ -247,7 +247,8 @@ export default function PackageCheckout() {
   const handlePayment = async () => {
     if (!user) {
       const subjectQuery = selectedSubjectId ? `&subject=${encodeURIComponent(selectedSubjectId)}` : "";
-      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}`)}`);
+      const cartKeyQuery = cartKey ? `&cartKey=${encodeURIComponent(cartKey)}` : "";
+      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}${cartKeyQuery}`)}`);
       return;
     }
     const studentId = resolveStudentId();
