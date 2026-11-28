@@ -1,5 +1,5 @@
 export function getSafePostAuthPath(next) {
-  if (next === "/dashboard/student/book") return next;
+  if (next === "/dashboard/student/book" || next === "/checkout/cart") return next;
   if (!next || !next.startsWith("/checkout/package?")) return null;
   try {
     const url = new URL(next, window.location.origin);
