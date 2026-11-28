@@ -18,6 +18,7 @@ export default function AdminPayments() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [downloadingId, setDownloadingId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,6 +40,27 @@ export default function AdminPayments() {
   useEffect(() => { load(); }, [load]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const downloadInvoice = async (paymentId) => {
+    if (downloadingId) return;
+    setDownloadingId(paymentId);
+    setError("");
+    try {
+      const response = await api.get(`/admin/finance/payments/${paymentId}/invoice.pdf`, { responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `dexmy-invoice-${paymentId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e.response?.data?.detail || "Unable to download this invoice.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const changeStatus = (value) => {
     setStatus(value);
@@ -97,6 +119,7 @@ export default function AdminPayments() {
                     <th className="px-5 py-4">Status</th>
                     <th className="px-5 py-4">Reference</th>
                     <th className="px-5 py-4">Date</th>
+                    <th className="px-5 py-4">Invoice</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-chalk-faint">
@@ -117,6 +140,13 @@ export default function AdminPayments() {
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap text-chalk-muted">
                         {p.created_at ? new Date(p.created_at).toLocaleString() : "—"}
+                      </td>
+                      <td className="px-5 py-4">
+                        {p.invoice_available ? (
+                          <button type="button" onClick={() => downloadInvoice(p.id)} disabled={!!downloadingId} className="whitespace-nowrap font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">
+                            {downloadingId === p.id ? "Preparing…" : "Download PDF"}
+                          </button>
+                        ) : "—"}
                       </td>
                     </tr>
                   ))}

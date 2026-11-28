@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import SEO from "../components/SEO";
+import { useAuth } from "../context/AuthContext";
+import { getPackages } from "../api/packages";
+import { getSubjects } from "../api/subjects";
+import { readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";
+
+const formatMoney = (value, currency) => new Intl.NumberFormat(undefined, {
+  style: "currency", currency, maximumFractionDigits: 2,
+}).format(value);
+
+export default function PackageCart() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [cart, setCart] = useState(readPackageCart);
+  const [packages, setPackages] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
+  useEffect(() => {
+    let active = true;
+    Promise.all([getPackages(), getSubjects()])
+      .then(([packageData, subjectData]) => {
+        if (!active) return;
+        setPackages(Array.isArray(packageData) ? packageData : []);
+        setSubjects(Array.isArray(subjectData) ? subjectData : []);
+      })
+      .catch(() => { if (active) setError("We couldn't refresh the catalogue. Your saved cart is safe; retry to validate current prices."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const lines = useMemo(() => cart.map((item) => {
+    const pkg = packages.find((entry) => String(entry.id) === item.packageId && String(entry.currency).toUpperCase() === item.currency);
+    const subject = subjects.find((entry) => String(entry.id) === item.subjectId);
+    const associated = pkg?.subject_ids ?? pkg?.subjects?.map((entry) => entry.id) ?? [];
+    const eligible = Boolean(pkg?.is_active && subject && (!associated.length || associated.some((id) => String(id) === item.subjectId)));
+    const subtotal = eligible ? Number(pkg.price) * Number(pkg.class_count) : 0;
+    return { ...item, pkg, subject, eligible, subtotal, classes: eligible ? Number(pkg.class_count) : 0 };
+  }), [cart, packages, subjects]);
+
+  const currency = cart[0]?.currency;
+  const alternatives = useMemo(() => packages
+    .filter((pkg) => pkg.is_active && String(pkg.currency).toUpperCase() === currency)
+    .flatMap((pkg) => subjects
+      .filter((subject) => {
+        const associated = pkg.subject_ids ?? pkg.subjects?.map((entry) => entry.id) ?? [];
+        return !associated.length || associated.some((id) => String(id) === String(subject.id));
+      })
+      .map((subject) => ({
+        packageId: String(pkg.id),
+        subjectId: String(subject.id),
+        packageName: pkg.name,
+        subjectName: subject.name,
+        currency,
+      }))), [packages, subjects, currency]);
+  const validLines = lines.filter((line) => line.eligible);
+  const invalidCount = lines.length - validLines.length;
+  const total = validLines.reduce((sum, line) => sum + line.subtotal, 0);
+  const totalClasses = validLines.reduce((sum, line) => sum + line.classes, 0);
+
+  const checkoutLine = (line) => {
+    const path = `/checkout/package?package=${encodeURIComponent(line.packageId)}&currency=${line.currency}&subject=${encodeURIComponent(line.subjectId)}&cartKey=${encodeURIComponent(line.key)}`;
+    if (!user) navigate(`/login?next=${encodeURIComponent(path)}`);
+    else navigate(path);
+  };
+
+  return (
+    <div className="min-h-screen bg-void text-chalk">
+      <SEO title="Your package cart | Dexmy" description="Review your selected Dexmy learning packages." path="/checkout/cart" />
+      <header className="border-b border-chalk-faint px-5 py-5 sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
+          <Link to="/" aria-label="Dexmy home"><img src="/dexmy-logo-bg-removed.png" alt="Dexmy" className="h-9 w-auto object-contain" /></Link>
+          <Link to="/packages" className="text-sm font-semibold text-brand-gold underline underline-offset-4">Continue browsing</Link>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-5 py-9 sm:px-6 sm:py-12">
+        <div className="mb-8"><p className="text-xs font-semibold uppercase tracking-widest text-brand-red">Your selection</p><h1 className="mt-2 text-3xl font-semibold sm:text-4xl">Package cart</h1><p className="mt-2 text-sm text-chalk-muted">Review your selected subjects and packages. Prices are refreshed from Dexmy's current catalogue.</p></div>
+        {notice && <p role="status" className="mb-4 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-sm text-brand-gold">{notice}</p>}
+        {error && <div role="alert" className="mb-5 rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-300">{error} <button type="button" onClick={() => window.location.reload()} className="ml-2 underline">Retry</button></div>}
+        {loading ? <p role="status" className="rounded-xl border border-chalk-faint bg-panel p-6 text-sm text-chalk-muted">Validating saved cart…</p> : cart.length === 0 ? (
+          <section className="rounded-2xl border border-chalk-faint bg-panel p-10 text-center"><h2 className="text-xl font-semibold">Your cart is empty</h2><p className="mt-2 text-sm text-chalk-muted">Browse the catalogue and add packages for the subjects you want to learn.</p><Link to="/packages" className="mt-5 inline-flex rounded-xl bg-brand-red px-5 py-3 text-sm font-semibold">Explore packages</Link></section>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+            <section className="space-y-4" aria-label="Cart items">
+              {lines.map((line) => <article key={line.key} className="rounded-2xl border border-chalk-faint bg-panel p-5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div><p className="text-xs font-semibold uppercase tracking-wider text-brand-gold">{line.subject?.name || "Subject unavailable"}</p><h2 className="mt-1 text-lg font-semibold">{line.pkg?.name || "Package unavailable"}</h2><p className="mt-1 text-sm text-chalk-muted">{line.eligible ? `${line.classes} classes · ${formatMoney(Number(line.pkg.price), line.currency)} per class` : "This package is no longer available for the selected subject/currency."}</p></div>
+                  <button type="button" onClick={() => removePackageFromCart(line.key)} className="text-sm font-semibold text-red-300 underline underline-offset-4">Remove</button>
+                </div>
+                <label className="mt-4 block text-xs font-medium text-chalk-muted">
+                  Change package or subject
+                  <select
+                    value={`${line.packageId}|${line.subjectId}`}
+                    onChange={(event) => {
+                      const [packageId, subjectId] = event.target.value.split("|");
+                      const result = replacePackageInCart(line.key, { packageId, subjectId, currency: line.currency });
+                      if (result.updated) setNotice("Cart item updated using the current catalogue.");
+                      else setNotice(result.reason === "duplicate" ? "That package and subject are already in your cart." : "This cart item could not be changed.");
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-chalk-faint bg-panel-2 px-3 py-2.5 text-sm text-chalk"
+                  >
+                    {!alternatives.some((option) => option.packageId === line.packageId && option.subjectId === line.subjectId) && <option value={`${line.packageId}|${line.subjectId}`} disabled>Current selection unavailable</option>}
+                    {alternatives.map((option) => <option key={`${option.packageId}|${option.subjectId}`} value={`${option.packageId}|${option.subjectId}`}>{option.subjectName} · {option.packageName}</option>)}
+                  </select>
+                </label>
+                {line.eligible && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-chalk-faint pt-4"><span className="text-sm text-chalk-muted">Package subtotal</span><strong className="text-lg">{formatMoney(line.subtotal, line.currency)}</strong></div>}
+                {line.eligible && <button type="button" onClick={() => checkoutLine(line)} className="mt-4 rounded-lg border border-chalk-faint px-4 py-2 text-sm font-semibold text-brand-gold hover:border-brand-gold">Checkout this package</button>}
+              </article>)}
+            </section>
+            <aside className="h-fit rounded-2xl border border-chalk-faint bg-panel p-5 sm:p-6">
+              <h2 className="text-lg font-semibold">Order summary</h2>
+              <dl className="mt-5 space-y-3 text-sm">
+                <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Valid packages</dt><dd className="font-semibold">{validLines.length}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Total classes</dt><dd className="font-semibold">{totalClasses}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Currency</dt><dd className="font-semibold">{currency || "—"}</dd></div>
+                <div className="flex justify-between gap-3 border-t border-chalk-faint pt-4"><dt className="text-chalk-muted">Current catalogue total</dt><dd className="text-lg font-bold">{currency ? formatMoney(total, currency) : "—"}</dd></div>
+                {invalidCount > 0 && <p className="text-xs text-red-300">{invalidCount} item(s) need to be removed or reselected before checkout.</p>}
+              </dl>
+              {validLines.length > 1 ? <p className="mt-5 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-xs leading-5 text-chalk-muted">Your selections are saved together. Consolidated multi-package payment is not enabled yet; use the individual checkout action on each package. Each successful payment creates its own independent package balance.</p>
+                : validLines.length === 1 ? <button type="button" onClick={() => checkoutLine(validLines[0])} className="mt-5 w-full rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold">Proceed to checkout</button>
+                  : <button type="button" disabled className="mt-5 w-full cursor-not-allowed rounded-xl bg-panel-2 px-4 py-3 text-sm font-semibold text-chalk-muted">Resolve unavailable items</button>}
+              <p className="mt-3 text-xs leading-5 text-chalk-muted">No discount or tax is added here. Final pricing is revalidated by the payment service before checkout.</p>
+            </aside>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

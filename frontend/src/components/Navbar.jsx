@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-
-const WHATSAPP_NUMBER = "918929839177";
+import { WHATSAPP_NUMBER } from "../utils/contact";
 const navLink = "relative group text-chalk-muted text-sm font-medium hover:text-chalk transition-colors";
 const mobileLink = "rounded-lg px-4 py-3 text-sm font-medium text-chalk-muted hover:bg-panel-2 hover:text-chalk transition-colors";
 

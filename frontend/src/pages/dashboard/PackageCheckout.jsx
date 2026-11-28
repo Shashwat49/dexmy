@@ -1,10 +1,13 @@
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { getPackages } from "../../api/packages";
+import { getSubjects } from "../../api/subjects";
 import { createPackageCheckout, verifyRazorpayPackagePayment, getPackagePaymentStatus } from "../../api/packagePayments";
 import { getLinkedStudents } from "../../api/parents";
 import { buildPackageCheckoutPayload } from "../../utils/packageCheckoutPayload";
 import { useAuth } from "../../context/AuthContext";
+import { buildSchedulingWhatsAppUrl } from "../../utils/whatsappScheduling";
+import { removePackageFromCart } from "../../utils/packageCart";
 
 const loadScript = (src, id) => new Promise((resolve) => {
   if (id && document.getElementById(id)) return resolve(true);
@@ -33,6 +36,8 @@ export default function PackageCheckout() {
   const elementsRef = useRef(null);
 
   const [pkg, setPkg] = useState(null);
+  const [selectedSubjectName, setSelectedSubjectName] = useState("");
+  const [packagePaymentId, setPackagePaymentId] = useState("");
   const [children, setChildren] = useState([]);
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -46,13 +51,18 @@ export default function PackageCheckout() {
   const currency = (params.get("currency") || "INR").toUpperCase();
   const id = params.get("package");
   const selectedSubjectId = params.get("subject");
+  const cartKey = params.get("cartKey");
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const packages = await getPackages();
-        if (!cancelled) setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
+        const [packages, subjectData] = await Promise.all([getPackages(), getSubjects().catch(() => [])]);
+        if (!cancelled) {
+          setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
+          const selectedSubject = (Array.isArray(subjectData) ? subjectData : []).find((subject) => String(subject.id) === String(selectedSubjectId));
+          setSelectedSubjectName(selectedSubject?.name || "");
+        }
         if (user?.role === "parent") {
           const linked = await getLinkedStudents();
           if (!cancelled) {
@@ -68,6 +78,10 @@ export default function PackageCheckout() {
     })();
     return () => { cancelled = true; };
   }, [id, currency, user?.role]);
+
+  useEffect(() => {
+    if (success && cartKey) removePackageFromCart(cartKey);
+  }, [success, cartKey]);
 
   useEffect(() => () => {
     if (elementsRef.current) {
@@ -95,6 +109,7 @@ export default function PackageCheckout() {
     }));
 
     assertCheckoutTotal(checkoutData, pkg);
+    setPackagePaymentId(checkoutData.payment_id);
 
     const options = {
       key: checkoutData.razorpay_key_id,
@@ -162,6 +177,7 @@ export default function PackageCheckout() {
     }
 
     setStripePaymentId(checkoutData.payment_id);
+    setPackagePaymentId(checkoutData.payment_id);
     const stripe = window.Stripe(checkoutData.stripe_publishable_key);
     const elements = stripe.elements({
       clientSecret: checkoutData.stripe_client_secret,
@@ -231,7 +247,8 @@ export default function PackageCheckout() {
   const handlePayment = async () => {
     if (!user) {
       const subjectQuery = selectedSubjectId ? `&subject=${encodeURIComponent(selectedSubjectId)}` : "";
-      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}`)}`);
+      const cartKeyQuery = cartKey ? `&cartKey=${encodeURIComponent(cartKey)}` : "";
+      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}${cartKeyQuery}`)}`);
       return;
     }
     const studentId = resolveStudentId();
@@ -255,7 +272,23 @@ export default function PackageCheckout() {
   if (!pkg) return <Page><h1 className="text-2xl font-semibold">Package not found</h1><Link className="mt-5 inline-block text-brand-red" to="/packages">Back to packages</Link></Page>;
 
   if (success) {
-    const recipient = user?.role === "parent" ? children.find((c) => String(c.id) === String(selectedStudentId))?.full_name : user?.full_name;
+    const purchasedStudent = user?.role === "parent"
+      ? children.find((child) => String(child.id) === String(selectedStudentId))
+      : user;
+    const recipient = purchasedStudent?.full_name || "the student";
+    const schedulingUrl = packagePaymentId ? buildSchedulingWhatsAppUrl([{
+      id: packagePaymentId,
+      payment_id: packagePaymentId,
+      package_name: pkg.name,
+      student_name: recipient,
+      student_email: purchasedStudent?.email || "",
+      selected_subject_name: selectedSubjectName || "Not specified",
+      total_classes: pkg.class_count,
+      classes_scheduled_total: 0,
+    }]) : null;
+    const learningPackagesPath = user?.role === "parent"
+      ? "/dashboard/parent/packages"
+      : "/dashboard/student/my-learning-packages";
     return (
       <Page>
         <div className="max-w-xl mx-auto text-center mt-20">
@@ -263,8 +296,18 @@ export default function PackageCheckout() {
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
           </div>
           <h1 className="text-3xl font-semibold">Payment Successful!</h1>
-          <p className="mt-4 text-chalk-muted">The {pkg.class_count}-class package has been activated for {recipient || "the student"}.</p>
-          <Link to="/dashboard" className="mt-8 inline-block rounded-xl bg-panel border border-chalk-faint px-6 py-3 font-semibold">Go to Dashboard</Link>
+          <p className="mt-4 text-chalk-muted">The {pkg.class_count}-class package has been activated for {recipient}.</p>
+          <section className="mt-7 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 p-5 text-left">
+            <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">Welcome to Dexmy</p>
+            <h2 className="mt-1 text-lg font-semibold">Your next step: schedule your classes</h2>
+            <p className="mt-2 text-sm leading-6 text-chalk-muted">You can message the Dexmy team with your package and student details. Your dashboard will keep this reminder visible until all purchased classes have been scheduled.</p>
+            {schedulingUrl && <a href={schedulingUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-xl bg-[#25D366] px-4 py-3 text-sm font-bold text-[#082b16] hover:brightness-105">Send message to Dexmy</a>}
+            <p className="mt-2 text-xs text-chalk-muted">WhatsApp opens with a prepared message. You still need to press Send; opening WhatsApp does not notify Dexmy.</p>
+          </section>
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link to={learningPackagesPath} className="inline-flex justify-center rounded-xl bg-brand-red px-6 py-3 font-semibold">View My Learning Packages</Link>
+            <Link to="/dashboard" className="inline-flex justify-center rounded-xl border border-chalk-faint bg-panel px-6 py-3 font-semibold">Go to Dashboard</Link>
+          </div>
         </div>
       </Page>
     );
