@@ -5,6 +5,7 @@ import {
   clearPackageCart,
   readPackageCart,
   removePackageFromCart,
+  replacePackageInCart,
   PACKAGE_CART_STORAGE_KEY,
 } from "./packageCart.js";
 
@@ -48,4 +49,15 @@ test("cart removes individual items and clears safely", () => withStorage(() => 
 test("invalid package references are not persisted", () => withStorage(() => {
   assert.equal(addPackageToCart({ packageId: "", subjectId: "x", currency: "EUR" }).added, false);
   assert.deepEqual(readPackageCart(), []);
+}));
+
+
+test("cart items can be edited without allowing duplicate or mixed-currency replacements", () => withStorage(() => {
+  addPackageToCart({ packageId: "plan-a", subjectId: 1, currency: "INR" });
+  addPackageToCart({ packageId: "plan-b", subjectId: 2, currency: "INR" });
+  const updated = replacePackageInCart("plan-a:1:INR", { packageId: "plan-c", subjectId: 3, currency: "INR" });
+  assert.equal(updated.updated, true);
+  assert.equal(readPackageCart()[0].key, "plan-c:3:INR");
+  assert.equal(replacePackageInCart("plan-c:3:INR", { packageId: "plan-b", subjectId: 2, currency: "INR" }).reason, "duplicate");
+  assert.equal(replacePackageInCart("plan-c:3:INR", { packageId: "plan-d", subjectId: 4, currency: "USD" }).reason, "currency");
 }));
