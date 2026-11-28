@@ -64,6 +64,21 @@ export function addPackageToCart(item) {
   return { added: true, reason: null, cart: publish([...cart, normalized]) };
 }
 
+export function replacePackageInCart(oldKey, item) {
+  const normalized = normalizeItem(item);
+  const cart = readPackageCart();
+  if (!normalized) return { updated: false, reason: "invalid", cart };
+  const index = cart.findIndex((entry) => entry.key === oldKey);
+  if (index < 0) return { updated: false, reason: "missing", cart };
+  if (normalized.currency !== cart[index].currency) return { updated: false, reason: "currency", cart };
+  if (cart.some((entry, entryIndex) => entryIndex !== index && entry.key === normalized.key)) {
+    return { updated: false, reason: "duplicate", cart };
+  }
+  const next = [...cart];
+  next[index] = normalized;
+  return { updated: true, reason: null, cart: publish(next) };
+}
+
 export function removePackageFromCart(key) {
   return publish(readPackageCart().filter((item) => item.key !== key));
 }
