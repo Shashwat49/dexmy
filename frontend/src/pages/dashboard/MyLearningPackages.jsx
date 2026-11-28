@@ -36,6 +36,7 @@ function PackageCard({ item }) {
           <h2 className="mt-1 break-words text-lg font-semibold">{item.package_name || "Tutoring package"}</h2>
           {subjects.length > 0 && <p className="mt-1 text-sm text-chalk-muted">{subjects.join(" · ")}</p>}
           {!subject && subjects.length === 0 && <p className="mt-1 text-sm text-chalk-muted">Subject not restricted</p>}
+          {item.student_name && <p className="mt-1 text-xs text-chalk-muted">For {item.student_name}</p>}
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${item.status === "active" ? "bg-green-500/10 text-green-400" : "bg-panel-2 text-chalk-muted"}`}>{String(item.status || "unknown").replaceAll("_", " ")}</span>
       </div>
