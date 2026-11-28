@@ -58,6 +58,9 @@ export default function DashboardLayout({ navItems = [], children }) {
       ? STUDENT_NAV
       : [
           ...navItems.map((section) => ({ ...section, items: [...section.items] })),
+          ...(user?.role === "parent"
+            ? [{ label: "Learn", items: [{ path: "/dashboard/parent/packages", label: "Learning packages", icon: "records" }] }]
+            : []),
           ...(["teacher", "parent"].includes(user?.role)
             ? [{ label: "Account", items: [{ path: "/dashboard/account-security", label: "Account security", icon: "profile" }] }]
             : []),
