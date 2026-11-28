@@ -11,6 +11,14 @@ test("preserves supported local purchase and demo routes including selected subj
     "/checkout/package?package=plan-1&currency=USD&subject=12",
   );
   assert.equal(
+    getSafePostAuthPath("/checkout/package?package=plan-1&currency=usd&subject=12&cartKey=plan-1%3A12%3AUSD"),
+    "/checkout/package?package=plan-1&currency=USD&subject=12&cartKey=plan-1%3A12%3AUSD",
+  );
+  assert.equal(
+    getSafePostAuthPath("/checkout/package?package=plan-1&currency=usd&subject=12&cartKey=evil"),
+    "/checkout/package?package=plan-1&currency=USD&subject=12",
+  );
+  assert.equal(
     getSafePostAuthPath("/checkout/package?package=plan-1&currency=usd&subject=bad"),
     "/checkout/package?package=plan-1&currency=USD",
   );
