@@ -331,10 +331,10 @@ def list_package_entitlements(
     for package, plan, student_name, payment in rows:
         selected_subject = db.get(Subject, package.selected_subject_id) if package.selected_subject_id is not None else None
         subject_ids = sorted({subject.id for subject in plan.subjects} | ({package.selected_subject_id} if package.selected_subject_id is not None else set()))
-        subjects = sorted(
-            ({"id": subject.id, "name": subject.name} for subject in plan.subjects),
-            key=lambda subject: subject["name"].casefold(),
-        )
+        subject_map = {subject.id: {"id": subject.id, "name": subject.name} for subject in plan.subjects}
+        if selected_subject is not None:
+            subject_map[selected_subject.id] = {"id": selected_subject.id, "name": selected_subject.name}
+        subjects = sorted(subject_map.values(), key=lambda subject: subject["name"].casefold())
         items.append({
             "id": str(package.id),
             "student_id": str(package.student_id),
