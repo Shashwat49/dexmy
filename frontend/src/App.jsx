@@ -45,6 +45,7 @@ const TeacherClassRecords = lazy(() => import("./pages/dashboard/teacher/Teacher
 const CourseDetails = lazy(() => import("./pages/dashboard/CourseDetails"));
 const Packages = lazy(() => import("./pages/Packages"));
 const PackageCheckout = lazy(() => import("./pages/dashboard/PackageCheckout"));
+const MyLearningPackages = lazy(() => import("./pages/dashboard/MyLearningPackages"));
 const Classroom = lazy(() => import("./pages/ClassroomMediaGuard"));
 const AccountSecurity = lazy(() => import("./pages/dashboard/AccountSecurity"));
 const ForgotPassword = lazy(() => import("./pages/dashboard/AccountSecurity").then((module) => ({ default: module.ForgotPassword })));
@@ -131,7 +132,7 @@ export default function App() {
         <Route path="/dashboard/student/book" element={<ProtectedRoute roles={["student"]}><BookClass /></ProtectedRoute>} />
         <Route path="/dashboard/student/notes" element={<ProtectedRoute roles={["student"]}><MyNotes /></ProtectedRoute>} />
         <Route path="/dashboard/student/account" element={<ProtectedRoute roles={["student"]}><MyAccount /></ProtectedRoute>} />
-        <Route path="/dashboard/student/packages" element={<StudentDashboardPage><Packages /></StudentDashboardPage>} />
+        <Route path="/dashboard/student/packages" element={<StudentDashboardPage><MyLearningPackages /></StudentDashboardPage>} />
         <Route path="/dashboard/parent" element={<ProtectedRoute roles={["parent"]}><ParentDashboard /></ProtectedRoute>} />
         <Route path="/dashboard/parent/packages" element={<ParentDashboardPage><Packages /></ParentDashboardPage>} />
         <Route path="/dashboard/parent/courses/:courseId" element={<ProtectedRoute roles={["parent"]}><CourseDetails /></ProtectedRoute>} />
