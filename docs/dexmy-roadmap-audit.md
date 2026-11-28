@@ -1,6 +1,6 @@
 # Dexmy package roadmap audit and implementation status
 
-Audit date: 2026-11-28. Audited `origin/main` at `59daf01` (the merge containing PR #118). The source checkout does not contain the referenced 229-row roadmap document; this matrix reconciles the 14 phases and acceptance details supplied in the task, not an unavailable task-ID list.
+Audit date: 2026-11-28. Audited `origin/main` at `59daf01` (the merge containing PR #118). The exact 229-task source roadmap was supplied separately in the user's Library as `Pasted text(5).txt`; it is not stored in the repository. This audit maps implementation status to its 14 phases and numbered task ranges (1–229), rather than treating the roadmap as an unspecified summary.
 
 ## Current architecture and compatibility decisions
 
