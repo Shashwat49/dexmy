@@ -321,7 +321,7 @@ def list_package_entitlements(
         return {"items": []}
 
     rows = db.execute(
-        select(StudentPackage, PackagePlan, User.full_name, Payment)
+        select(StudentPackage, PackagePlan, User.full_name, User.email, Payment)
         .join(PackagePlan, PackagePlan.id == StudentPackage.package_plan_id)
         .join(User, User.id == StudentPackage.student_id)
         .outerjoin(Payment, Payment.id == StudentPackage.payment_id)
@@ -330,7 +330,7 @@ def list_package_entitlements(
     ).all()
 
     items = []
-    for package, plan, student_name, payment in rows:
+    for package, plan, student_name, student_email, payment in rows:
         selected_subject = db.get(Subject, package.selected_subject_id) if package.selected_subject_id is not None else None
         subject_ids = sorted({subject.id for subject in plan.subjects} | ({package.selected_subject_id} if package.selected_subject_id is not None else set()))
         subject_map = {subject.id: {"id": subject.id, "name": subject.name} for subject in plan.subjects}
@@ -341,6 +341,17 @@ def list_package_entitlements(
             select(func.count(Booking.id)).where(
                 Booking.student_package_id == package.id,
                 Booking.status.in_([BookingStatus.pending, BookingStatus.confirmed]),
+            )
+        ) or 0
+        classes_scheduled_total = db.scalar(
+            select(func.count(Booking.id)).where(
+                Booking.student_package_id == package.id,
+                Booking.status.in_([
+                    BookingStatus.pending,
+                    BookingStatus.confirmed,
+                    BookingStatus.completed,
+                    BookingStatus.no_show,
+                ]),
             )
         ) or 0
         record_rows = db.execute(
@@ -376,6 +387,7 @@ def list_package_entitlements(
             "id": str(package.id),
             "student_id": str(package.student_id),
             "student_name": student_name,
+            "student_email": student_email,
             "payment_id": str(package.payment_id) if package.payment_id else None,
             "package_plan_id": str(package.package_plan_id),
             "package_name": plan.name,
@@ -387,6 +399,7 @@ def list_package_entitlements(
             "classes_used": package.classes_used,
             "completed_classes": completed_classes,
             "scheduled_classes": scheduled_classes,
+            "classes_scheduled_total": classes_scheduled_total,
             "class_records": class_records,
             "classes_remaining": (
                 None if package.is_unlimited else max(0, package.total_classes - package.classes_used)
