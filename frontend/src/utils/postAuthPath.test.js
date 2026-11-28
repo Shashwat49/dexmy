@@ -22,3 +22,9 @@ test("rejects external, incomplete, and unrelated redirects", () => {
   assert.equal(getSafePostAuthPath("/checkout/package?package=x"), null);
   assert.equal(getSafePostAuthPath("/dashboard/admin"), null);
 });
+
+
+test("allows the exact package-cart route after login or signup", () => {
+  assert.equal(getSafePostAuthPath("/checkout/cart"), "/checkout/cart");
+  assert.equal(getSafePostAuthPath("/checkout/cart?next=https://evil.test"), null);
+});
