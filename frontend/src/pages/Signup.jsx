@@ -51,7 +51,7 @@ export default function Signup() {
     try {
       const createdUser = await signup({ role, full_name: fullName, email, phone: `${countryCode}${phone}`, password });
       const safeNext = getSafePostAuthPath(searchParams.get("next"));
-      navigate(createdUser.role === "student" && safeNext ? safeNext : (createdUser.role === "teacher" ? "/dashboard/teacher/profile" : "/dashboard"));
+      navigate(["student", "parent"].includes(createdUser.role) && safeNext ? safeNext : (createdUser.role === "teacher" ? "/dashboard/teacher/profile" : "/dashboard"));
     } catch (err) {
       const detail = err.response?.data?.detail;
       setError(Array.isArray(detail) ? (detail[0]?.msg || "Please check the information you entered.") : typeof detail === "string" ? detail : "Couldn't create your account — please try again.");
