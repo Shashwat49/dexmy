@@ -132,7 +132,8 @@ export default function App() {
         <Route path="/dashboard/student/book" element={<ProtectedRoute roles={["student"]}><BookClass /></ProtectedRoute>} />
         <Route path="/dashboard/student/notes" element={<ProtectedRoute roles={["student"]}><MyNotes /></ProtectedRoute>} />
         <Route path="/dashboard/student/account" element={<ProtectedRoute roles={["student"]}><MyAccount /></ProtectedRoute>} />
-        <Route path="/dashboard/student/packages" element={<StudentDashboardPage><MyLearningPackages /></StudentDashboardPage>} />
+        <Route path="/dashboard/student/packages" element={<StudentDashboardPage><Packages /></StudentDashboardPage>} />
+        <Route path="/dashboard/student/my-learning-packages" element={<StudentDashboardPage><MyLearningPackages /></StudentDashboardPage>} />
         <Route path="/dashboard/parent" element={<ProtectedRoute roles={["parent"]}><ParentDashboard /></ProtectedRoute>} />
         <Route path="/dashboard/parent/packages" element={<ParentDashboardPage><MyLearningPackages /></ParentDashboardPage>} />
         <Route path="/dashboard/parent/courses/:courseId" element={<ProtectedRoute roles={["parent"]}><CourseDetails /></ProtectedRoute>} />
