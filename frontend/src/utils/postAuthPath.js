@@ -9,6 +9,10 @@ export function getSafePostAuthPath(next) {
     const subjectQuery = selectedSubject && /^\d+$/.test(selectedSubject)
       ? `&subject=${encodeURIComponent(selectedSubject)}`
       : "";
+    const requestedCartKey = url.searchParams.get("cartKey");
+    const cartKeyQuery = selectedSubject && requestedCartKey === `${packageId}:${selectedSubject}:${currency?.toUpperCase()}`
+      ? `&cartKey=${encodeURIComponent(requestedCartKey)}`
+      : "";
     return url.origin === window.location.origin && url.pathname === "/checkout/package" && packageId && ["INR", "USD"].includes(currency?.toUpperCase())
       ? `${url.pathname}?package=${encodeURIComponent(packageId)}&currency=${encodeURIComponent(currency.toUpperCase())}${subjectQuery}${cartKeyQuery}`
       : null;
