@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import SEO from "../../components/SEO";
-import { useAuth } from "../../context/AuthContext";
-import { getPackages } from "../../api/packages";
-import { getSubjects } from "../../api/subjects";
-import { readPackageCart, removePackageFromCart, subscribePackageCart } from "../../utils/packageCart";
+import SEO from "../components/SEO";
+import { useAuth } from "../context/AuthContext";
+import { getPackages } from "../api/packages";
+import { getSubjects } from "../api/subjects";
+import { readPackageCart, removePackageFromCart, subscribePackageCart } from "../utils/packageCart";
 
 const formatMoney = (value, currency) => new Intl.NumberFormat(undefined, {
   style: "currency", currency, maximumFractionDigits: 2,
