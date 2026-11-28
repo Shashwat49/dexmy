@@ -15,6 +15,7 @@ const ADMIN_NAV = [
 const STUDENT_NAV = [
   { label: "Learn", items: [
     { path: "/dashboard/student", label: "My classes", icon: "calendar" },
+    { path: "/dashboard/student/my-learning-packages", label: "My Learning Packages", icon: "records" },
     { path: "/dashboard/student/calendar", label: "Calendar", icon: "calendar" },
     { path: "/dashboard/student/book", label: "Book a class", icon: "calendar" },
     { path: "/dashboard/student/notes", label: "My notes", icon: "records" },
