@@ -7,6 +7,7 @@ import { getLinkedStudents } from "../../api/parents";
 import { buildPackageCheckoutPayload } from "../../utils/packageCheckoutPayload";
 import { useAuth } from "../../context/AuthContext";
 import { buildSchedulingWhatsAppUrl } from "../../utils/whatsappScheduling";
+import { removePackageFromCart } from "../../utils/packageCart";
 
 const loadScript = (src, id) => new Promise((resolve) => {
   if (id && document.getElementById(id)) return resolve(true);
@@ -50,6 +51,7 @@ export default function PackageCheckout() {
   const currency = (params.get("currency") || "INR").toUpperCase();
   const id = params.get("package");
   const selectedSubjectId = params.get("subject");
+  const cartKey = params.get("cartKey");
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +78,10 @@ export default function PackageCheckout() {
     })();
     return () => { cancelled = true; };
   }, [id, currency, user?.role]);
+
+  useEffect(() => {
+    if (success && cartKey) removePackageFromCart(cartKey);
+  }, [success, cartKey]);
 
   useEffect(() => () => {
     if (elementsRef.current) {
