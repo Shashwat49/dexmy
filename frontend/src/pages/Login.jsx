@@ -71,7 +71,7 @@ export default function Login() {
         return;
       }
 
-      navigate(user.role === "student" && nextPath ? nextPath : (DASHBOARD_BY_ROLE[user.role] || "/dashboard"));
+      navigate(["student", "parent"].includes(user.role) && nextPath ? nextPath : (DASHBOARD_BY_ROLE[user.role] || "/dashboard"));
     } catch (err) {
       setError(
         err.code === "ECONNABORTED"
