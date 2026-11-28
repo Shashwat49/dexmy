@@ -26,7 +26,14 @@ export function readPackageCart() {
   try {
     const parsed = JSON.parse(target.getItem(STORAGE_KEY) || "[]");
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeItem).filter(Boolean).slice(0, 30);
+    const normalized = parsed.map(normalizeItem).filter(Boolean);
+    const currency = normalized[0]?.currency;
+    const seen = new Set();
+    return normalized.filter((item) => {
+      if (item.currency !== currency || seen.has(item.key)) return false;
+      seen.add(item.key);
+      return true;
+    }).slice(0, 30);
   } catch {
     return [];
   }
