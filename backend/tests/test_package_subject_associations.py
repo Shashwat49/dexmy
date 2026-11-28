@@ -317,6 +317,7 @@ def test_entitlement_endpoint_returns_itemized_purchase_snapshot(client, db_sess
     item = response.json()["items"][0]
     assert item["id"] == str(package.id)
     assert item["selected_subject_id"] == math.id
+    assert item["selected_subject_name"] == "Math"
     assert item["subjects"] == [{"id": math.id, "name": "Math"}]
     assert item["total_classes"] == 25
     assert item["classes_used"] == 4
