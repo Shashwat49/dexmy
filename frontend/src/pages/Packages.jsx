@@ -4,6 +4,7 @@ import SEO from "../components/SEO";
 import { getPackages } from "../api/packages";
 import { getSubjects } from "../api/subjects";
 import { getPackagesForSelection } from "../utils/packageSelection";
+import { addPackageToCart, readPackageCart, subscribePackageCart } from "../utils/packageCart";
 
 
 export default function Packages() {
@@ -15,10 +16,14 @@ export default function Packages() {
     return ["INR", "USD"].includes(requestedCurrency) ? requestedCurrency : "";
   });
   const [error, setError] = useState("");
+  const [cart, setCart] = useState(readPackageCart);
+  const [cartMessage, setCartMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const searchParams = new URLSearchParams(window.location.search);
   const freeClassLimitReached = searchParams.get("reason") === "free-class-limit";
   const subjectPackageRequired = searchParams.get("reason") === "subject-package-required";
+
+  useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
 
   useEffect(() => {
     let mounted = true;
@@ -45,7 +50,12 @@ export default function Packages() {
       <header className="border-b border-chalk-faint px-6 py-5">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <Link to="/" aria-label="Dexmy home" className="inline-flex shrink-0 items-center"><img src="/dexmy-logo-bg-removed.png" alt="Dexmy" className="h-9 w-auto object-contain sm:h-10" /></Link>
-          <Link to="/dashboard" className="inline-flex items-center rounded-xl border border-chalk-faint bg-panel px-4 py-2.5 text-sm font-semibold text-chalk-muted transition-colors hover:border-brand-gold hover:text-chalk">Back to Dashboard</Link>
+          <div className="flex items-center gap-2">
+            <Link to="/checkout/cart" className="inline-flex items-center gap-2 rounded-xl border border-chalk-faint bg-panel px-4 py-2.5 text-sm font-semibold text-chalk transition-colors hover:border-brand-gold">
+              Cart <span className="rounded-full bg-brand-gold/15 px-2 py-0.5 text-xs text-brand-gold">{cart.length}</span>
+            </Link>
+            <Link to="/dashboard" className="inline-flex items-center rounded-xl border border-chalk-faint bg-panel px-4 py-2.5 text-sm font-semibold text-chalk-muted transition-colors hover:border-brand-gold hover:text-chalk">Back to Dashboard</Link>
+          </div>
         </div>
       </header>
 
@@ -58,6 +68,7 @@ export default function Packages() {
 
         {freeClassLimitReached && <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-6 py-5 text-center"><p className="font-semibold text-brand-gold">You’ve exhausted your 2 free classes.</p><p className="mt-1 text-sm leading-6 text-chalk-muted">Choose a package below to continue booking classes.</p></div>}
         {subjectPackageRequired && <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-6 py-5 text-center"><p className="font-semibold text-brand-gold">Choose a package for this subject.</p><p className="mt-1 text-sm leading-6 text-chalk-muted">Your current active packages do not include this subject, or have no remaining credits. Select a package below to continue.</p></div>}
+        {cartMessage && <div role="status" className="mx-auto mt-5 max-w-3xl rounded-xl border border-brand-gold/30 bg-brand-gold/10 px-4 py-3 text-center text-sm text-brand-gold">{cartMessage}</div>}
         {error && <div role="alert" className="mx-auto mt-8 max-w-3xl rounded-xl border border-red-400/30 bg-red-500/10 px-5 py-4 text-center text-sm text-red-300">{error}</div>}
 
         <section aria-labelledby="subject-heading" className="mt-10">
@@ -87,7 +98,11 @@ export default function Packages() {
 
         {selectedSubject && currency && <section aria-labelledby="plans-heading" className="mt-10">
           <div className="mb-5"><p className="text-sm text-chalk-muted">{selectedSubject.name} · {currency}</p><h2 id="plans-heading" className="mt-1 text-2xl font-semibold">Available packages</h2></div>
-          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} />)}</div>
+          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={() => {
+            const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency });
+            setCart(result.cart);
+            setCartMessage(result.added ? `${pkg.name} added to your cart.` : result.reason === "duplicate" ? "This package is already in your cart for the selected subject." : result.reason === "currency" ? "Your cart uses a different currency. Finish or clear that cart before adding another currency." : "This item could not be added to your cart.");
+          }} />)}</div>
             : <p className="rounded-xl border border-chalk-faint bg-panel p-6 text-sm leading-6 text-chalk-muted">There are no active packages for {selectedSubject.name} in {currency} yet. Choose another currency or subject, or check back later.</p>}
           {visible.length > 0 && <p className="mt-8 text-center text-xs text-chalk-muted">Prices are per class. Your package total is calculated at checkout. Unassigned legacy plans remain available until administrators assign subjects.</p>}
         </section>}
@@ -96,7 +111,7 @@ export default function Packages() {
   );
 }
 
-function PackageCard({ pkg, currency, subjectId }) {
+function PackageCard({ pkg, currency, subjectId, onAdd }) {
   const price = Number(pkg.price);
   const custom = pkg.is_custom || !pkg.class_count;
   return <article className="flex flex-col rounded-2xl border border-chalk-faint bg-panel p-6">
@@ -104,6 +119,7 @@ function PackageCard({ pkg, currency, subjectId }) {
     <h3 className="mt-2 text-xl font-semibold">{pkg.name}</h3>
     <div className="mt-7"><span className="text-4xl font-semibold">{currency === "INR" ? "₹" : "$"}{price.toFixed(2).replace(/\.00$/, "")}</span><span className="ml-2 text-sm text-chalk-muted">/ class</span></div>
     <p className="mt-3 text-sm text-chalk-muted">{custom ? `Currently configured for ${pkg.class_count} classes.` : `${pkg.class_count} classes at ${currency === "INR" ? "₹" : "$"}${(price * pkg.class_count).toFixed(2).replace(/\.00$/, "")} total.`}</p>
-    <Link to={`/checkout/package?package=${encodeURIComponent(pkg.id)}&currency=${currency}&subject=${encodeURIComponent(subjectId)}`} className="mt-7 inline-flex justify-center rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Choose package</Link>
+    <button type="button" onClick={onAdd} className="mt-7 inline-flex justify-center rounded-xl border border-brand-gold px-4 py-3 text-sm font-semibold text-brand-gold transition-colors hover:bg-brand-gold/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Add to cart</button>
+    <Link to={`/checkout/package?package=${encodeURIComponent(pkg.id)}&currency=${currency}&subject=${encodeURIComponent(subjectId)}`} className="mt-2 inline-flex justify-center rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Buy this package now</Link>
   </article>;
 }
