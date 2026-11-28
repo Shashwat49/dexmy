@@ -365,7 +365,12 @@ def list_package_entitlements(
             }
             for record, teacher_name in record_rows
         ]
-        completed_classes = sum(1 for record in class_records if record["status"] == "completed")
+        completed_classes = db.scalar(
+            select(func.count(ExternalClassRecord.id)).where(
+                ExternalClassRecord.student_package_id == package.id,
+                ExternalClassRecord.status == "completed",
+            )
+        ) or 0
 
         items.append({
             "id": str(package.id),
