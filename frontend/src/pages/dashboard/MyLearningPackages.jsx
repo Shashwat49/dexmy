@@ -19,6 +19,9 @@ function PackageCard({ item }) {
   const unlimited = Boolean(item.is_unlimited);
   const total = Number(item.total_classes || 0);
   const used = Math.max(0, Number(item.classes_used || 0));
+  const completed = Math.max(0, Number(item.completed_classes || 0));
+  const scheduled = Math.max(0, Number(item.scheduled_classes || 0));
+  const records = Array.isArray(item.class_records) ? item.class_records : [];
   const remaining = unlimited ? null : Math.max(0, Number(item.classes_remaining ?? total - used));
   const progress = unlimited || total <= 0 ? null : Math.min(100, Math.max(0, Number(item.progress_percent ?? (used / total) * 100)));
   const subject = item.selected_subject_id != null
@@ -41,15 +44,16 @@ function PackageCard({ item }) {
         <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${item.status === "active" ? "bg-green-500/10 text-green-400" : "bg-panel-2 text-chalk-muted"}`}>{String(item.status || "unknown").replaceAll("_", " ")}</span>
       </div>
 
-      <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <Stat label="Purchased" value={unlimited ? "Unlimited" : total} />
-        <Stat label="Completed" value={used} />
+        <Stat label="Completed" value={completed} />
+        <Stat label="Scheduled" value={scheduled} />
         <Stat label="Remaining" value={unlimited ? "Unlimited" : remaining} />
       </div>
 
       {progress !== null && (
         <div className="mt-4">
-          <div className="mb-1.5 flex justify-between text-xs text-chalk-muted"><span>Package usage</span><span>{progress.toFixed(0)}%</span></div>
+          <div className="mb-1.5 flex justify-between text-xs text-chalk-muted"><span>Credits used</span><span>{progress.toFixed(0)}%</span></div>
           <div className="h-2 overflow-hidden rounded-full bg-panel-2"><div className="h-full rounded-full bg-brand-gold transition-all" style={{ width: `${progress}%` }} /></div>
         </div>
       )}
@@ -61,6 +65,26 @@ function PackageCard({ item }) {
         <div><dt className="text-xs text-chalk-muted">Package ID</dt><dd className="mt-1 truncate font-mono text-xs" title={item.id}>{item.id}</dd></div>
       </dl>
 
+      <details className="mt-5 border-t border-chalk-faint pt-4">
+        <summary className="cursor-pointer text-sm font-semibold text-brand-gold">View class records ({records.length})</summary>
+        {records.length === 0 ? (
+          <p className="mt-3 text-sm text-chalk-muted">No class records have been added to this package yet.</p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {records.map((record) => (
+              <article key={record.id} className="rounded-xl border border-chalk-faint bg-panel-2 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div><h3 className="font-semibold">{record.subject} — {record.topic}</h3><p className="mt-1 text-xs text-chalk-muted">{record.started_at ? new Date(record.started_at).toLocaleString() : "Date not recorded"} · {record.duration_minutes || 0} min</p><p className="mt-1 text-xs text-chalk-muted">Teacher: {record.teacher_name || "Not recorded"}</p></div>
+                  <span className="rounded-full bg-panel px-2.5 py-1 text-xs capitalize text-chalk-muted">{String(record.status || "unknown").replaceAll("_", " ")}</span>
+                </div>
+                {record.teacher_notes && <p className="mt-3 whitespace-pre-wrap text-sm text-chalk-muted"><strong className="text-chalk">Teacher notes:</strong> {record.teacher_notes}</p>}
+                {record.homework && <p className="mt-2 whitespace-pre-wrap text-sm text-chalk-muted"><strong className="text-chalk">Homework:</strong> {record.homework}</p>}
+              </article>
+            ))}
+            {records.length === 100 && <p className="text-xs text-chalk-muted">Showing the 100 most recent class records.</p>}
+          </div>
+        )}
+      </details>
       {subject && <Link to={`/packages?subject=${encodeURIComponent(item.selected_subject_id)}&currency=${encodeURIComponent(item.currency || "INR")}`} className="mt-5 inline-flex text-sm font-semibold text-brand-gold underline underline-offset-4">Explore more {subject} classes</Link>}
     </article>
   );
