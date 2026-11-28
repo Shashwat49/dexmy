@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  addPackageToCart,
+  clearPackageCart,
+  readPackageCart,
+  removePackageFromCart,
+  PACKAGE_CART_STORAGE_KEY,
+} from "./packageCart.js";
+
+function withStorage(run) {
+  const values = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+    dispatchEvent: () => true,
+  };
+  try { run(); } finally { delete globalThis.window; }
+}
+
+test("cart persists independent subject/package items across reads", () => withStorage(() => {
+  const first = addPackageToCart({ packageId: "plan-a", subjectId: 1, currency: "INR" });
+  const second = addPackageToCart({ packageId: "plan-b", subjectId: 2, currency: "INR" });
+  assert.equal(first.added, true);
+  assert.equal(second.added, true);
+  assert.equal(readPackageCart().length, 2);
+  assert.equal(JSON.parse(window.localStorage.getItem(PACKAGE_CART_STORAGE_KEY)).length, 2);
+}));
+
+test("cart rejects duplicate items and mixed currencies", () => withStorage(() => {
+  addPackageToCart({ packageId: "plan-a", subjectId: 1, currency: "INR" });
+  assert.equal(addPackageToCart({ packageId: "plan-a", subjectId: 1, currency: "INR" }).reason, "duplicate");
+  assert.equal(addPackageToCart({ packageId: "plan-b", subjectId: 2, currency: "USD" }).reason, "currency");
+  assert.equal(readPackageCart().length, 1);
+}));
+
+test("cart removes individual items and clears safely", () => withStorage(() => {
+  addPackageToCart({ packageId: "plan-a", subjectId: 1, currency: "INR" });
+  addPackageToCart({ packageId: "plan-b", subjectId: 2, currency: "INR" });
+  removePackageFromCart("plan-a:1:INR");
+  assert.equal(readPackageCart().length, 1);
+  clearPackageCart();
+  assert.deepEqual(readPackageCart(), []);
+}));
+
+test("invalid package references are not persisted", () => withStorage(() => {
+  assert.equal(addPackageToCart({ packageId: "", subjectId: "x", currency: "EUR" }).added, false);
+  assert.deepEqual(readPackageCart(), []);
+}));
