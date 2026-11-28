@@ -1,10 +1,12 @@
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { getPackages } from "../../api/packages";
+import { getSubjects } from "../../api/subjects";
 import { createPackageCheckout, verifyRazorpayPackagePayment, getPackagePaymentStatus } from "../../api/packagePayments";
 import { getLinkedStudents } from "../../api/parents";
 import { buildPackageCheckoutPayload } from "../../utils/packageCheckoutPayload";
 import { useAuth } from "../../context/AuthContext";
+import { buildSchedulingWhatsAppUrl } from "../../utils/whatsappScheduling";
 
 const loadScript = (src, id) => new Promise((resolve) => {
   if (id && document.getElementById(id)) return resolve(true);
@@ -33,6 +35,8 @@ export default function PackageCheckout() {
   const elementsRef = useRef(null);
 
   const [pkg, setPkg] = useState(null);
+  const [selectedSubjectName, setSelectedSubjectName] = useState("");
+  const [packagePaymentId, setPackagePaymentId] = useState("");
   const [children, setChildren] = useState([]);
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -51,8 +55,12 @@ export default function PackageCheckout() {
     let cancelled = false;
     (async () => {
       try {
-        const packages = await getPackages();
-        if (!cancelled) setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
+        const [packages, subjectData] = await Promise.all([getPackages(), getSubjects()]);
+        if (!cancelled) {
+          setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
+          const selectedSubject = (Array.isArray(subjectData) ? subjectData : []).find((subject) => String(subject.id) === String(selectedSubjectId));
+          setSelectedSubjectName(selectedSubject?.name || "");
+        }
         if (user?.role === "parent") {
           const linked = await getLinkedStudents();
           if (!cancelled) {
@@ -95,6 +103,7 @@ export default function PackageCheckout() {
     }));
 
     assertCheckoutTotal(checkoutData, pkg);
+    setPackagePaymentId(checkoutData.payment_id);
 
     const options = {
       key: checkoutData.razorpay_key_id,
@@ -162,6 +171,7 @@ export default function PackageCheckout() {
     }
 
     setStripePaymentId(checkoutData.payment_id);
+    setPackagePaymentId(checkoutData.payment_id);
     const stripe = window.Stripe(checkoutData.stripe_publishable_key);
     const elements = stripe.elements({
       clientSecret: checkoutData.stripe_client_secret,
