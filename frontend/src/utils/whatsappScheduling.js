@@ -1,4 +1,4 @@
-import { WHATSAPP_NUMBER } from "./contact";
+import { WHATSAPP_NUMBER } from "./contact.js";
 
 export function buildSchedulingMessage(packages) {
   const entries = (Array.isArray(packages) ? packages : []).map((item, index) => {
