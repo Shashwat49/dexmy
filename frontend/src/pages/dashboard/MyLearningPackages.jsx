@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getPackageEntitlements } from "../../api/packagePayments";
+import { getPackageEntitlements, getPackageInvoice } from "../../api/packagePayments";
 
 const money = (amount, currency) => {
   if (amount == null) return "—";
@@ -15,7 +15,7 @@ const money = (amount, currency) => {
 
 const date = (value) => value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
 
-function PackageCard({ item }) {
+function PackageCard({ item, onDownloadInvoice, downloading }) {
   const unlimited = Boolean(item.is_unlimited);
   const total = Number(item.total_classes || 0);
   const used = Math.max(0, Number(item.classes_used || 0));
@@ -65,6 +65,7 @@ function PackageCard({ item }) {
         <div><dt className="text-xs text-chalk-muted">Package ID</dt><dd className="mt-1 truncate font-mono text-xs" title={item.id}>{item.id}</dd></div>
       </dl>
 
+      {item.payment_id && <button type="button" onClick={() => onDownloadInvoice(item.payment_id)} disabled={!!downloading} className="mt-5 inline-flex rounded-lg border border-chalk-faint px-3 py-2 text-sm font-semibold text-brand-gold hover:border-brand-gold disabled:opacity-50">{downloading === item.payment_id ? "Preparing invoice…" : "Download invoice"}</button>}
       <details className="mt-5 border-t border-chalk-faint pt-4">
         <summary className="cursor-pointer text-sm font-semibold text-brand-gold">View class records ({records.length})</summary>
         {records.length === 0 ? (
@@ -98,6 +99,7 @@ export default function MyLearningPackages() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [downloadingPaymentId, setDownloadingPaymentId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -114,6 +116,27 @@ export default function MyLearningPackages() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const downloadInvoice = async (paymentId) => {
+    if (downloadingPaymentId) return;
+    setDownloadingPaymentId(paymentId);
+    setError("");
+    try {
+      const blob = await getPackageInvoice(paymentId);
+      const url = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `dexmy-invoice-${paymentId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Unable to download this invoice.");
+    } finally {
+      setDownloadingPaymentId(null);
+    }
+  };
 
   return (
     <>
@@ -133,7 +156,7 @@ export default function MyLearningPackages() {
         ) : (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-sm text-chalk-muted"><span>{items.length} purchase{items.length === 1 ? "" : "s"}</span><Link to="/packages" className="font-semibold text-brand-gold underline underline-offset-4">Buy another package</Link></div>
-            <div className="grid gap-4 xl:grid-cols-2">{items.map((item) => <PackageCard key={item.id} item={item} />)}</div>
+            <div className="grid gap-4 xl:grid-cols-2">{items.map((item) => <PackageCard key={item.id} item={item} onDownloadInvoice={downloadInvoice} downloading={downloadingPaymentId} />)}</div>
           </>
         )}
       </main>
