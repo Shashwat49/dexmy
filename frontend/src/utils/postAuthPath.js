@@ -10,7 +10,7 @@ export function getSafePostAuthPath(next) {
       ? `&subject=${encodeURIComponent(selectedSubject)}`
       : "";
     return url.origin === window.location.origin && url.pathname === "/checkout/package" && packageId && ["INR", "USD"].includes(currency?.toUpperCase())
-      ? `${url.pathname}?package=${encodeURIComponent(packageId)}&currency=${encodeURIComponent(currency.toUpperCase())}${subjectQuery}`
+      ? `${url.pathname}?package=${encodeURIComponent(packageId)}&currency=${encodeURIComponent(currency.toUpperCase())}${subjectQuery}${cartKeyQuery}`
       : null;
   } catch {
     return null;
