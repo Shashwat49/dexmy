@@ -19,7 +19,10 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
     output = BytesIO()
     page_width, page_height = A4
     pdf = canvas.Canvas(output, pagesize=A4, pageCompression=1)
-    pdf.setTitle(f"Dexmy invoice {payment.id}")
+    created_at = payment.created_at
+    invoice_year = created_at.year if isinstance(created_at, datetime) else "NA"
+    invoice_number = f"DEX-{invoice_year}-{str(payment.id).replace(chr(45), '').upper()}"
+    pdf.setTitle(f"Dexmy invoice {invoice_number}")
     pdf.setAuthor("Dexmy")
 
     margin = 52
