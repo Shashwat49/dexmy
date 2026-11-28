@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models.package import PackagePlan, StudentPackage
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
+from app.models.teacher import Subject
 from app.models.user import User, UserRole
 from app.schemas.package_payment import (
     PackageCheckoutRequest,
@@ -328,7 +329,8 @@ def list_package_entitlements(
 
     items = []
     for package, plan, student_name, payment in rows:
-        subject_ids = sorted(subject.id for subject in plan.subjects)
+        selected_subject = db.get(Subject, package.selected_subject_id) if package.selected_subject_id is not None else None
+        subject_ids = sorted({subject.id for subject in plan.subjects} | ({package.selected_subject_id} if package.selected_subject_id is not None else set()))
         subjects = sorted(
             ({"id": subject.id, "name": subject.name} for subject in plan.subjects),
             key=lambda subject: subject["name"].casefold(),
@@ -341,6 +343,7 @@ def list_package_entitlements(
             "package_plan_id": str(package.package_plan_id),
             "package_name": plan.name,
             "selected_subject_id": package.selected_subject_id,
+            "selected_subject_name": selected_subject.name if selected_subject else None,
             "subject_ids": subject_ids,
             "subjects": subjects,
             "total_classes": package.total_classes,
