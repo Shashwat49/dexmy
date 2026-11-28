@@ -55,7 +55,7 @@ export default function PackageCheckout() {
     let cancelled = false;
     (async () => {
       try {
-        const [packages, subjectData] = await Promise.all([getPackages(), getSubjects()]);
+        const [packages, subjectData] = await Promise.all([getPackages(), getSubjects().catch(() => [])]);
         if (!cancelled) {
           setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
           const selectedSubject = (Array.isArray(subjectData) ? subjectData : []).find((subject) => String(subject.id) === String(selectedSubjectId));
