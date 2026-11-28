@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,7 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.payout import TeacherPayout
 from app.models.user import User
 from app.schemas.admin_finance import FinanceSummary
+from app.services.invoice_pdf import render_payment_invoice
 
 router = APIRouter()
 
@@ -92,6 +95,7 @@ def list_payments(
             "package_id": str(payment.package_id) if payment.package_id else None,
             "package_plan_id": str(payment.package_plan_id) if payment.package_plan_id else None,
             "package_name": package_name,
+            "invoice_available": payment.package_plan_id is not None and payment.status == PaymentStatus.paid,
             "amount": float(payment.amount),
             "currency": payment.currency,
             "provider": payment.provider.value if hasattr(payment.provider, "value") else str(payment.provider),
@@ -102,3 +106,31 @@ def list_payments(
         })
 
     return {"items": items, "total": total or 0, "page": page, "page_size": page_size}
+
+
+
+@router.get("/payments/{payment_id}/invoice.pdf")
+def download_admin_package_invoice(
+    payment_id: uuid.UUID,
+    current_user: User = Depends(require_permission("payment.read")),
+    db: Session = Depends(get_db),
+):
+    """Allow finance-authorized admins to download a confirmed package invoice."""
+    payment = db.get(Payment, payment_id)
+    if payment is None or payment.package_plan_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package payment not found")
+    if payment.status != PaymentStatus.paid:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An invoice is available only for a confirmed payment")
+
+    payer = db.get(User, payment.payer_id)
+    student = db.get(User, payment.student_id) if payment.student_id else None
+    pdf = render_payment_invoice(
+        payment,
+        payer_name=payer.full_name if payer else "Account holder",
+        student_name=student.full_name if student else None,
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="dexmy-invoice-{payment.id}.pdf"'},
+    )
