@@ -2,12 +2,14 @@ import uuid
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
+from app.models.booking import Booking, BookingStatus
+from app.models.external_class_record import ExternalClassRecord
 from app.models.package import PackagePlan, StudentPackage
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
@@ -335,6 +337,36 @@ def list_package_entitlements(
         if selected_subject is not None:
             subject_map[selected_subject.id] = {"id": selected_subject.id, "name": selected_subject.name}
         subjects = sorted(subject_map.values(), key=lambda subject: subject["name"].casefold())
+        scheduled_classes = db.scalar(
+            select(func.count(Booking.id)).where(
+                Booking.student_package_id == package.id,
+                Booking.status.in_([BookingStatus.pending, BookingStatus.confirmed]),
+            )
+        ) or 0
+        record_rows = db.execute(
+            select(ExternalClassRecord, User.full_name)
+            .join(User, User.id == ExternalClassRecord.teacher_id)
+            .where(ExternalClassRecord.student_package_id == package.id)
+            .order_by(ExternalClassRecord.started_at.desc())
+            .limit(100)
+        ).all()
+        class_records = [
+            {
+                "id": str(record.id),
+                "subject": record.subject,
+                "topic": record.topic,
+                "started_at": record.started_at.isoformat() if record.started_at else None,
+                "ended_at": record.ended_at.isoformat() if record.ended_at else None,
+                "duration_minutes": record.duration_minutes,
+                "status": record.status,
+                "teacher_name": teacher_name,
+                "teacher_notes": record.teacher_notes,
+                "homework": record.homework,
+            }
+            for record, teacher_name in record_rows
+        ]
+        completed_classes = sum(1 for record in class_records if record["status"] == "completed")
+
         items.append({
             "id": str(package.id),
             "student_id": str(package.student_id),
@@ -348,6 +380,9 @@ def list_package_entitlements(
             "subjects": subjects,
             "total_classes": package.total_classes,
             "classes_used": package.classes_used,
+            "completed_classes": completed_classes,
+            "scheduled_classes": scheduled_classes,
+            "class_records": class_records,
             "classes_remaining": (
                 None if package.is_unlimited else max(0, package.total_classes - package.classes_used)
             ),
