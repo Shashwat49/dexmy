@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import DashboardLayout from "../../components/dashboard/DashboardLayout";
 import { getPackageEntitlements } from "../../api/packagePayments";
 
 const money = (amount, currency) => {
@@ -92,7 +91,7 @@ export default function MyLearningPackages() {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <DashboardLayout>
+    <>
       <header className="border-b border-chalk-faint px-5 py-5 sm:px-8">
         <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">Your learning</p>
         <h1 className="mt-1 font-display text-2xl">My Learning Packages</h1>
@@ -113,6 +112,6 @@ export default function MyLearningPackages() {
           </>
         )}
       </main>
-    </DashboardLayout>
+    </>
   );
 }
