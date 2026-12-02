@@ -1,5 +1,8 @@
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
+
+import requests
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -46,6 +49,8 @@ def create_package_order(
         validate_package_selection(db, plan, currency=currency, subject_id=entry.selected_subject_id)
         try:
             pricing = calculate_package_pricing(plan, entry.class_count, currency=currency)
+        except requests.RequestException as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Live FX rates are temporarily unavailable. Please retry shortly.") from exc
         except ValueError as exc:
             error_status = status.HTTP_503_SERVICE_UNAVAILABLE if "FX" in str(exc) or "reference" in str(exc).lower() else status.HTTP_400_BAD_REQUEST
             raise HTTPException(status_code=error_status, detail=str(exc)) from exc
@@ -105,7 +110,13 @@ def create_package_order(
         if order.status != "created":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This cart order can no longer be checked out")
         if order.provider_order_id:
-            return {"order": order, "payments": db.scalars(select(Payment).where(Payment.package_order_id == order.id).order_by(Payment.is_order_primary.desc())).all(), "stripe_client_secret": None}
+            existing_payments = db.scalars(
+                select(Payment).where(Payment.package_order_id == order.id).order_by(Payment.is_order_primary.desc(), Payment.created_at.asc())
+            ).all()
+            client_secret = None
+            if provider == "stripe":
+                client_secret = stripe_service.retrieve_payment_intent(order.provider_order_id).client_secret
+            return {"order": order, "payments": existing_payments, "stripe_client_secret": client_secret}
     else:
         order = PackageOrder(
             payer_id=payer.id,
@@ -147,7 +158,7 @@ def create_package_order(
                 settlement_currency="INR",
                 fx_rate_to_inr=pricing["fx_rate_to_inr"],
                 fx_rate_source=pricing["fx_source"],
-                fx_rate_date=None,
+                fx_rate_date=datetime.combine(pricing["fx_rate_to_inr_date"], datetime.min.time(), tzinfo=timezone.utc) if pricing["fx_rate_to_inr_date"] else None,
                 package_class_count=pricing["class_count"],
                 selected_subject_id=subject_id,
                 currency=currency,
