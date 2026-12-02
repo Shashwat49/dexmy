@@ -348,7 +348,7 @@ export default function PackageCheckout() {
   const discountPercent = Number(pkg.discount_percent ?? 25);
   const discountAmount = Math.round(originalTotal * discountPercent) / 100;
   const total = originalTotal - discountAmount;
-  const symbol = currency === "INR" ? "₹" : "$";
+  const symbol = ({ INR: "₹", USD: "$", GBP: "£", EUR: "€" })[currency] || currency;
   const isParent = user?.role === "parent";
   const isStripe = currency === "USD";
 
