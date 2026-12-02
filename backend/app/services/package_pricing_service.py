@@ -13,7 +13,7 @@ def resolve_package_class_count(package_plan, requested_count: int | None = None
             raise ValueError("Class quantity cannot be changed for this package")
         return package_plan.class_count
 
-    count = package_plan.class_count if requested_count is None else requested_count
+    count = settings.PACKAGE_CUSTOM_MIN_CLASSES if requested_count is None else requested_count
     minimum = settings.PACKAGE_CUSTOM_MIN_CLASSES
     maximum = settings.PACKAGE_CUSTOM_MAX_CLASSES
     if count < minimum or count > maximum:
