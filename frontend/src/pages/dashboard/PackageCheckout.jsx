@@ -349,6 +349,11 @@ export default function PackageCheckout() {
           <div className="my-6 border-t border-chalk-faint" />
           <div className="flex justify-between"><span className="text-chalk-muted">Package total</span><strong>{currency === "INR" ? "₹" : "$"}{total.toFixed(2)}</strong></div>
 
+          <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm leading-6 text-chalk-muted" role="note">
+            <p className="font-semibold text-chalk">No refunds applicable</p>
+            <p className="mt-1">All package payments are final and non-refundable. Refunds are not applicable, except where a refund or other remedy is mandatorily required under applicable law. Please review our <Link to="/privacy" className="font-semibold text-brand-gold underline underline-offset-2">Privacy Policy</Link> before proceeding.</p>
+          </div>
+
           {isStripe && stripeReady ? (
             <>
               <div ref={stripeMountRef} className="mt-6 rounded-xl border border-chalk-faint bg-panel-2 p-4" />
