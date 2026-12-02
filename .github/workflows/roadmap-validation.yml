@@ -80,4 +80,6 @@ jobs:
             tests/test_package_payment_concurrency.py \
             tests/test_package_purchase_amounts.py \
             tests/test_invoice_pdf.py \
-            tests/test_admin_finance_invoice.py
+            tests/test_admin_finance_invoice.py \
+            tests/test_package_cart.py \
+            tests/test_purchase_email_outbox.py
