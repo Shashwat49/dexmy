@@ -69,6 +69,9 @@ def _response_for_payment(payment: Payment, plan, *, razorpay_order_id=None, str
         package_plan_id=plan.id,
         provider=_payment_provider(payment),
         amount=Decimal(str(payment.amount)),
+        original_amount=Decimal(str(payment.original_amount)) if payment.original_amount is not None else None,
+        discount_amount=Decimal(str(payment.discount_amount)) if payment.discount_amount is not None else None,
+        discount_percent=Decimal(str(payment.discount_percent)) if payment.discount_percent is not None else None,
         currency=payment.currency,
         razorpay_order_id=razorpay_order_id,
         razorpay_key_id=settings.RAZORPAY_KEY_ID if razorpay_order_id else None,
@@ -97,6 +100,7 @@ def package_checkout(
         provider=payload.provider,
         idempotency_key=payload.idempotency_key,
         selected_subject_id=payload.selected_subject_id,
+        class_count=payload.class_count,
     )
 
     if payment.status == PaymentStatus.paid:
