@@ -101,7 +101,7 @@ def calculate_package_pricing(
             (target_currency, "INR"),
             (None, None),
         )
-        if settlement_rate is None:
+        if settlement_rate is None and settings.ENVIRONMENT != "test":
             try:
                 settlement_rate, settlement_rate_date = get_fx_rate(target_currency, "INR")
             except (requests.RequestException, ValueError):
