@@ -72,8 +72,8 @@ export default function Packages() {
       <main className="mx-auto max-w-6xl px-5 py-10 sm:px-6 sm:py-14">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-semibold uppercase tracking-widest text-brand-red">Explore Packages</p>
-          <h1 className="mt-3 text-3xl font-semibold sm:text-5xl">Choose your learning package</h1>
-          <p className="mt-4 text-chalk-muted">Start with a subject, then choose the currency you want to pay in.</p>
+          <h1 className="mt-3 text-3xl font-semibold sm:text-5xl">Choose your learning journey</h1>
+          <p className="mt-4 text-chalk-muted">Choose your board or examination, select a subject, then choose your payment currency.</p>
         </div>
 
         {freeClassLimitReached && <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-6 py-5 text-center"><p className="font-semibold text-brand-gold">You’ve exhausted your 2 free classes.</p><p className="mt-1 text-sm leading-6 text-chalk-muted">Choose a package below to continue booking classes.</p></div>}
