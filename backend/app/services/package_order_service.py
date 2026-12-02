@@ -215,3 +215,27 @@ def create_package_order(
                 payment.status = PaymentStatus.failed
             db.commit()
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Unable to create consolidated payment with the selected provider") from exc
+
+
+def activate_package_order(db: Session, *, order: PackageOrder, provider_payment_id: str) -> int:
+    """Activate every entitlement in a paid cart in the same database transaction."""
+    order = db.execute(
+        select(PackageOrder).where(PackageOrder.id == order.id).with_for_update()
+    ).scalar_one()
+    payments = db.scalars(
+        select(Payment).where(Payment.package_order_id == order.id).order_by(Payment.created_at.asc()).with_for_update()
+    ).all()
+    if not payments:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package order has no purchase lines")
+    if sum((Decimal(str(payment.amount)) for payment in payments), Decimal("0.00")) != Decimal(str(order.amount)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package order line totals do not match the order total")
+    if order.status == "paid":
+        return len(payments)
+    if order.status != "created":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package order is not awaiting payment")
+    for payment in payments:
+        activate_package_from_payment(db, payment_id=payment.id, provider_payment_id=provider_payment_id)
+    order.status = "paid"
+    order.provider_payment_id = provider_payment_id
+    db.flush()
+    return len(payments)
