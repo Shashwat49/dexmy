@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { getPackages } from "../api/packages";
 import { getSubjects } from "../api/subjects";
 import { getLinkedStudents } from "../api/parents";
-import { createPackageOrder, verifyPackageOrderRazorpay, getPackageOrderStatus } from "../api/packageOrders";
+import { createPackageOrder, verifyPackageOrderRazorpay, getPackageOrderStatus, getPackageOrderInvoice } from "../api/packageOrders";
 import { readPackageCart, removePackageFromCart } from "../utils/packageCart";
 import { replacePackageCart } from "../api/packageCart";
 
@@ -182,6 +182,23 @@ export default function PackageOrderCheckout() {
     }
   };
 
+  const downloadInvoice = async () => {
+    if (!order?.order_id) return;
+    try {
+      const blob = await getPackageOrderInvoice(order.order_id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `dexmy-invoice-order-${order.order_id}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to download the consolidated invoice.");
+    }
+  };
+
   const confirmStripe = async () => {
     if (!stripeRef.current || !elementsRef.current || !order) return;
     setProcessing(true);
@@ -203,7 +220,7 @@ export default function PackageOrderCheckout() {
 
   if (loading) return <Page><p>Loading your cart…</p></Page>;
   if (!cart.length || !currency) return <Page><div className="mx-auto max-w-xl text-center"><h1 className="text-2xl font-semibold">Your cart is empty</h1><Link to="/packages" className="mt-5 inline-flex rounded-xl bg-brand-red px-5 py-3 font-semibold">Browse packages</Link></div></Page>;
-  if (success) return <Page><div className="mx-auto mt-20 max-w-xl text-center"><h1 className="text-3xl font-semibold">Payment successful!</h1><p className="mt-4 text-chalk-muted">All packages in this order have been activated. One consolidated invoice will be sent to your email.</p><Link to="/dashboard" className="mt-7 inline-flex rounded-xl bg-brand-red px-6 py-3 font-semibold">Go to dashboard</Link></div></Page>;
+  if (success) return <Page><div className="mx-auto mt-20 max-w-xl text-center"><h1 className="text-3xl font-semibold">Payment successful!</h1><p className="mt-4 text-chalk-muted">All packages in this order have been activated. Your consolidated invoice is ready to download.</p><button type="button" onClick={downloadInvoice} className="mt-6 inline-flex rounded-xl border border-brand-gold px-6 py-3 font-semibold text-brand-gold">Download consolidated invoice</button><p className="mt-3 text-xs text-chalk-muted">Purchase email delivery will be enabled after the sender is verified and the production email worker is activated.</p><Link to="/dashboard" className="mt-5 inline-flex rounded-xl bg-brand-red px-6 py-3 font-semibold">Go to dashboard</Link></div></Page>;
 
   return (
     <Page>
