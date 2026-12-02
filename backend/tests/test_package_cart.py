@@ -215,6 +215,19 @@ def test_international_currency_is_preserved_in_account_cart(client, db_session,
     db_session.commit()
     headers = auth_headers(str(user.id), "student")
 
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", False)
+    disabled = client.put(
+        "/api/v1/cart/merge",
+        headers=headers,
+        json={"items": [{
+            "package_plan_id": str(plan.id),
+            "selected_subject_id": math.id,
+            "currency": "GBP",
+        }]},
+    )
+    assert disabled.status_code == 400
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
     response = client.put(
         "/api/v1/cart/merge",
         headers=headers,
