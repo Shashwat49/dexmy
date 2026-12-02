@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.origins import get_allowed_frontend_origins
 from app.services.class_reminder_service import process_due_class_reminders
+from app.services.purchase_email_service import process_due_purchase_emails
 
 logger = logging.getLogger(__name__)
 
@@ -21,22 +22,38 @@ async def _class_reminder_loop():
             logger.exception("Class reminder cycle failed")
         await asyncio.sleep(interval)
 
+async def _purchase_email_loop():
+    interval = max(15, settings.PURCHASE_EMAIL_INTERVAL_SECONDS)
+    while True:
+        try:
+            await asyncio.to_thread(process_due_purchase_emails)
+        except Exception:
+            logger.exception("Purchase email delivery cycle failed")
+        await asyncio.sleep(interval)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     reminder_task = None
+    purchase_email_task = None
     if settings.CLASS_REMINDERS_ENABLED and settings.SMTP_PASSWORD:
         reminder_task = asyncio.create_task(_class_reminder_loop())
         logger.info("Automatic class reminders enabled (checks every %s seconds)", settings.CLASS_REMINDER_INTERVAL_SECONDS)
     else:
         logger.info("Automatic class reminders are disabled until SMTP credentials and the feature flag are configured")
+    if settings.PURCHASE_EMAILS_ENABLED:
+        purchase_email_task = asyncio.create_task(_purchase_email_loop())
+        logger.info("Purchase email outbox enabled (checks every %s seconds)", settings.PURCHASE_EMAIL_INTERVAL_SECONDS)
+    else:
+        logger.info("Purchase email outbox is disabled until PURCHASE_EMAILS_ENABLED is true")
     try:
         yield
     finally:
-        if reminder_task is not None:
-            reminder_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await reminder_task
+        for task in (reminder_task, purchase_email_task):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)

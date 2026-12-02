@@ -7,7 +7,8 @@ import { getLinkedStudents } from "../../api/parents";
 import { buildPackageCheckoutPayload } from "../../utils/packageCheckoutPayload";
 import { useAuth } from "../../context/AuthContext";
 import { buildSchedulingWhatsAppUrl } from "../../utils/whatsappScheduling";
-import { removePackageFromCart } from "../../utils/packageCart";
+import { readPackageCart, removePackageFromCart } from "../../utils/packageCart";
+import { replacePackageCart } from "../../api/packageCart";
 
 const loadScript = (src, id) => new Promise((resolve) => {
   if (id && document.getElementById(id)) return resolve(true);
@@ -80,7 +81,15 @@ export default function PackageCheckout() {
   }, [id, currency, user?.role]);
 
   useEffect(() => {
-    if (success && cartKey) removePackageFromCart(cartKey);
+    if (!success || !cartKey) return;
+    removePackageFromCart(cartKey);
+    const remainingItems = readPackageCart().map((item) => ({
+      package_plan_id: item.packageId,
+      selected_subject_id: Number(item.subjectId),
+    }));
+    replacePackageCart(remainingItems).catch(() => {
+      // The successful payment remains successful; the next cart visit can retry sync.
+    });
   }, [success, cartKey]);
 
   useEffect(() => () => {
