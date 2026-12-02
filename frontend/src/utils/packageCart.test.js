@@ -61,3 +61,19 @@ test("cart items can be edited without allowing duplicate or mixed-currency repl
   assert.equal(replacePackageInCart("plan-c:3:INR", { packageId: "plan-b", subjectId: 2, currency: "INR" }).reason, "duplicate");
   assert.equal(replacePackageInCart("plan-c:3:INR", { packageId: "plan-d", subjectId: 4, currency: "USD" }).reason, "currency");
 }));
+
+
+
+test("custom class quantity survives local cart reads and edits", () => withStorage(() => {
+  const added = addPackageToCart({ packageId: "custom-plan", subjectId: 5, currency: "INR", classCount: 60 });
+  assert.equal(added.added, true);
+  assert.equal(readPackageCart()[0].classCount, 60);
+  const updated = replacePackageInCart("custom-plan:5:INR", {
+    packageId: "custom-plan",
+    subjectId: 5,
+    currency: "INR",
+    classCount: 75,
+  });
+  assert.equal(updated.updated, true);
+  assert.equal(readPackageCart()[0].classCount, 75);
+}));
