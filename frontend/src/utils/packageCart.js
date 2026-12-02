@@ -1,5 +1,5 @@
 const STORAGE_KEY = "dexmy.package-cart.v1";
-const CURRENCIES = new Set(["INR", "USD"]);
+const CURRENCIES = new Set(["INR", "USD", "GBP", "EUR"]);
 
 function storage() {
   try { return typeof window !== "undefined" ? window.localStorage : null; }
