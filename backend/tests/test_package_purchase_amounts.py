@@ -246,6 +246,7 @@ def test_gbp_checkout_uses_dated_fx_and_records_inr_estimate(db_session, seed_da
     from datetime import date
 
     monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+    monkeypatch.setattr("app.core.config.settings.ENVIRONMENT", "production")
 
     def fake_fx(base, quote):
         rates = {
@@ -310,6 +311,7 @@ def test_gbp_checkout_creates_razorpay_order_in_native_currency(db_session, seed
     from app.schemas.package_payment import PackageCheckoutRequest
 
     monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+    monkeypatch.setattr("app.core.config.settings.ENVIRONMENT", "production")
 
     def fake_fx(base, quote):
         return {
