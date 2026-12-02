@@ -1,4 +1,5 @@
 from datetime import date
+from functools import lru_cache
 from decimal import Decimal, ROUND_HALF_UP
 
 import requests
@@ -10,10 +11,13 @@ CENT = Decimal("0.01")
 SUPPORTED_CURRENCIES = {"INR", "USD", "GBP", "EUR"}
 
 
-def get_fx_rate(base_currency: str, quote_currency: str) -> tuple[Decimal, date]:
+@lru_cache(maxsize=64)
+def get_fx_rate(base_currency: str, quote_currency: str, cache_date: date | None = None) -> tuple[Decimal, date]:
     """Fetch a dated reference FX rate; fail closed when the source is unavailable or stale."""
     base = base_currency.upper()
     quote = quote_currency.upper()
+    # Cache once per server date; the provider publishes daily reference rates.
+    cache_date = cache_date or date.today()
     if base == quote:
         return Decimal("1"), date.today()
 
