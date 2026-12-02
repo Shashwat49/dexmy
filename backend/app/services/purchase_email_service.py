@@ -21,6 +21,7 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.purchase_email import PurchaseEmailDelivery
 from app.models.user import User
 from app.models.package import PackagePlan
+from app.models.teacher import Subject
 from app.services.invoice_pdf import render_package_order_invoice, render_payment_invoice
 
 logger = logging.getLogger(__name__)
@@ -202,7 +203,7 @@ def process_due_purchase_emails() -> int:
                         count = order_payment.package_class_count or order_plan.class_count
                         total_classes += count
                         package_lines.append({
-                            "label": f"{order_plan.name} · {order_payment.selected_subject_id or 'Subject'}",
+                            "label": f"{order_plan.name} · {(db.get(Subject, order_payment.selected_subject_id).name if order_payment.selected_subject_id and db.get(Subject, order_payment.selected_subject_id) else 'Subject')}",
                             "class_count": count,
                         })
                     invoice_pdf = render_package_order_invoice(
