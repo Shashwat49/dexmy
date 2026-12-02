@@ -110,3 +110,39 @@ def test_non_student_cannot_use_package_cart(client, db_session, auth_headers):
     teacher = _user(db_session, UserRole.teacher)
     response = client.get("/api/v1/cart", headers=auth_headers(str(teacher.id), "teacher"))
     assert response.status_code == 403
+
+
+def test_replace_cart_removes_items_and_empty_payload_clears_cart(client, db_session, auth_headers):
+    user = _user(db_session)
+    math = Subject(name="Math")
+    science = Subject(name="Science")
+    db_session.add_all([math, science])
+    db_session.commit()
+    math_plan = _plan(db_session, math, name="Math Plan")
+    science_plan = _plan(db_session, science, name="Science Plan")
+    headers = auth_headers(str(user.id), "student")
+
+    merged = client.put(
+        "/api/v1/cart/merge",
+        headers=headers,
+        json={"items": [
+            {"package_plan_id": str(math_plan.id), "selected_subject_id": math.id},
+            {"package_plan_id": str(science_plan.id), "selected_subject_id": science.id},
+        ]},
+    )
+    assert merged.status_code == 200
+    assert len(merged.json()["items"]) == 2
+
+    replaced = client.put(
+        "/api/v1/cart",
+        headers=headers,
+        json={"items": [{"package_plan_id": str(science_plan.id), "selected_subject_id": science.id}]},
+    )
+    assert replaced.status_code == 200
+    assert len(replaced.json()["items"]) == 1
+    assert replaced.json()["items"][0]["package_plan_id"] == str(science_plan.id)
+
+    cleared = client.put("/api/v1/cart", headers=headers, json={"items": []})
+    assert cleared.status_code == 200
+    assert cleared.json()["items"] == []
+    assert db_session.query(PackageCart).filter_by(owner_id=user.id).count() == 0
