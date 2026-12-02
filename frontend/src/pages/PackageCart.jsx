@@ -36,6 +36,7 @@ export default function PackageCart() {
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
       class_count: item.classCount || null,
+      currency: item.currency,
     }));
     mergePackageCart(localItems)
       .then((serverCart) => {
@@ -68,6 +69,7 @@ export default function PackageCart() {
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
       class_count: item.classCount || null,
+      currency: item.currency,
     }));
     const syncKey = JSON.stringify(items);
     if (lastSyncedCartRef.current === syncKey) return;
@@ -153,6 +155,7 @@ export default function PackageCart() {
             package_plan_id: item.packageId,
             selected_subject_id: Number(item.subjectId),
             class_count: item.classCount || null,
+            currency: item.currency,
           }));
           try {
             await replacePackageCart(items);
