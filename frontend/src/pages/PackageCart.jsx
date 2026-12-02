@@ -21,6 +21,7 @@ export default function PackageCart() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [accountCartReady, setAccountCartReady] = useState(false);
+  const [syncConflict, setSyncConflict] = useState(false);
   const lastSyncedCartRef = useRef("");
 
   useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
@@ -52,6 +53,7 @@ export default function PackageCart() {
       })
       .catch((err) => {
         if (!active) return;
+        setSyncConflict(err?.response?.status === 409);
         setNotice(err?.response?.data?.detail || "Your device cart could not be synced to your account. Your local cart is still available.");
       });
     return () => { active = false; };
@@ -135,7 +137,21 @@ export default function PackageCart() {
       </header>
       <main className="mx-auto max-w-5xl px-5 py-9 sm:px-6 sm:py-12">
         <div className="mb-8"><p className="text-xs font-semibold uppercase tracking-widest text-brand-red">Your selection</p><h1 className="mt-2 text-3xl font-semibold sm:text-4xl">Package cart</h1><p className="mt-2 text-sm text-chalk-muted">Review your selected subjects and packages. Prices are refreshed from Dexmy's current catalogue.</p></div>
-        {notice && <p role="status" className="mb-4 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-sm text-brand-gold">{notice}</p>}
+        {notice && <div role="status" className="mb-4 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-sm text-brand-gold"><p>{notice}</p>{syncConflict && <button type="button" onClick={async () => {
+          const items = readPackageCart().map((item) => ({
+            package_plan_id: item.packageId,
+            selected_subject_id: Number(item.subjectId),
+          }));
+          try {
+            await replacePackageCart(items);
+            lastSyncedCartRef.current = JSON.stringify(items);
+            setAccountCartReady(true);
+            setSyncConflict(false);
+            setNotice("Your saved account cart has been replaced with the selections on this device.");
+          } catch (err) {
+            setNotice(err?.response?.data?.detail || "Unable to replace the saved account cart.");
+          }
+        }} className="mt-2 font-semibold underline underline-offset-2">Replace saved account cart with this device's cart</button>}</div>}
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-300">{error} <button type="button" onClick={() => window.location.reload()} className="ml-2 underline">Retry</button></div>}
         {loading ? <p role="status" className="rounded-xl border border-chalk-faint bg-panel p-6 text-sm text-chalk-muted">Validating saved cart…</p> : cart.length === 0 ? (
           <section className="rounded-2xl border border-chalk-faint bg-panel p-10 text-center"><h2 className="text-xl font-semibold">Your cart is empty</h2><p className="mt-2 text-sm text-chalk-muted">Browse the catalogue and add packages for the subjects you want to learn.</p><Link to="/packages" className="mt-5 inline-flex rounded-xl bg-brand-red px-5 py-3 text-sm font-semibold">Explore packages</Link></section>
