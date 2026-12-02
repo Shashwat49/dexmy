@@ -181,6 +181,11 @@ def get_or_create_payment(
     return payment
 
 
+def _enqueue_order_purchase_email(db: Session, payment: Payment) -> None:
+    if payment.package_order_id is None or payment.is_order_primary:
+        enqueue_purchase_email(db, payment)
+
+
 def activate_package_from_payment(db: Session, *, payment_id: uuid.UUID, provider_payment_id: str | None = None) -> StudentPackage:
     payment = db.execute(select(Payment).where(Payment.id == payment_id).with_for_update()).scalar_one_or_none()
     if payment is None:
@@ -190,12 +195,12 @@ def activate_package_from_payment(db: Session, *, payment_id: uuid.UUID, provide
         if payment.package_id is not None:
             package = db.get(StudentPackage, payment.package_id)
             if package is not None:
-                enqueue_purchase_email(db, payment)
+                _enqueue_order_purchase_email(db, payment)
                 return package
         existing_package = db.execute(select(StudentPackage).where(StudentPackage.payment_id == payment.id)).scalar_one_or_none()
         if existing_package is not None:
             payment.package_id = existing_package.id
-            enqueue_purchase_email(db, payment)
+            _enqueue_order_purchase_email(db, payment)
             db.flush()
             return existing_package
 
@@ -251,6 +256,6 @@ def activate_package_from_payment(db: Session, *, payment_id: uuid.UUID, provide
         created_by=None,
     ))
     payment.package_id = package.id
-    enqueue_purchase_email(db, payment)
+    _enqueue_order_purchase_email(db, payment)
     db.flush()
     return package
