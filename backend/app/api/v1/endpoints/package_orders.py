@@ -12,9 +12,9 @@ from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
 from app.models.user import User, UserRole
-from app.schemas.package_order import PackageOrderCheckoutRequest, PackageOrderCheckoutResponse
+from app.schemas.package_order import PackageOrderCheckoutRequest, PackageOrderCheckoutResponse, PackageOrderRazorpayVerifyRequest
 from app.services import razorpay_service
-from app.services.package_order_service import create_package_order
+from app.services.package_order_service import activate_package_order, create_package_order
 from app.services.package_payment_service import activate_package_from_payment
 
 
@@ -90,7 +90,7 @@ def checkout_package_cart(
 @router.post("/{order_id}/razorpay/verify")
 def verify_package_order_razorpay(
     order_id: uuid.UUID,
-    payload: dict,
+    payload: PackageOrderRazorpayVerifyRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -101,11 +101,11 @@ def verify_package_order_razorpay(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This order does not use Razorpay")
     if order.status == "paid":
         return {"status": "already_confirmed", "order_id": str(order.id)}
-    if order.provider_order_id != payload.get("razorpay_order_id"):
+    if order.provider_order_id != payload.razorpay_order_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order does not match this package order")
 
-    payment_id = payload.get("razorpay_payment_id")
-    signature = payload.get("razorpay_signature")
+    payment_id = payload.razorpay_payment_id
+    signature = payload.razorpay_signature
     if not payment_id or not signature or not razorpay_service.verify_signature(order.provider_order_id, payment_id, signature):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment verification failed")
 
@@ -122,20 +122,9 @@ def verify_package_order_razorpay(
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay has not confirmed the full cart payment")
 
-    payments = db.scalars(
-        select(Payment).where(Payment.package_order_id == order.id).with_for_update()
-    ).all()
-    if not payments:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package order has no purchase lines")
-    if sum((Decimal(str(payment.amount)) for payment in payments), Decimal("0.00")) != Decimal(str(order.amount)):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package order line totals do not match the payment total")
-
-    for payment in payments:
-        activate_package_from_payment(db, payment_id=payment.id, provider_payment_id=payment_id)
-    order.status = "paid"
-    order.provider_payment_id = payment_id
+    activated_count = activate_package_order(db, order=order, provider_payment_id=payment_id)
     db.commit()
-    return {"status": "confirmed", "order_id": str(order.id), "activated_packages": len(payments)}
+    return {"status": "confirmed", "order_id": str(order.id), "activated_packages": activated_count}
 
 
 @router.get("/{order_id}/status")
