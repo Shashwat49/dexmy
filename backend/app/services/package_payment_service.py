@@ -83,7 +83,7 @@ def get_or_create_payment(
         "fx_rate_to_inr": str(pricing["fx_rate_to_inr"]) if pricing["fx_rate_to_inr"] is not None else None,
         "fx_rate_to_inr_date": pricing["fx_rate_to_inr_date"].isoformat() if pricing["fx_rate_to_inr_date"] else None,
         "fx_source": pricing["fx_source"],
-        "estimated_settlement_amount_inr": str(pricing["estimated_settlement_amount_inr"]),
+        "estimated_settlement_amount_inr": str(pricing["estimated_settlement_amount_inr"]) if pricing["estimated_settlement_amount_inr"] is not None else None,
         "original_amount": str(pricing["original_amount"]),
         "discount_percent": str(pricing["discount_percent"]),
         "discount_amount": str(pricing["discount_amount"]),
@@ -170,6 +170,7 @@ def get_or_create_payment(
             or existing.package_plan_id != package_plan.id
             or existing_provider != provider
             or existing.selected_subject_id != selected_subject_id
+            or existing.currency != selected_currency
             or existing.package_class_count != pricing["class_count"]
         ):
             raise HTTPException(
