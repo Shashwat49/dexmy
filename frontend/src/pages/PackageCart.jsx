@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import SEO from "../components/SEO";
 import { useAuth } from "../context/AuthContext";
 import { getPackages } from "../api/packages";
 import { getSubjects } from "../api/subjects";
-import { readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";
+import { addPackageToCart, readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";\nimport { mergePackageCart } from "../api/packageCart";
 
 const formatMoney = (value, currency) => new Intl.NumberFormat(undefined, {
   style: "currency", currency, maximumFractionDigits: 2,
@@ -18,9 +18,44 @@ export default function PackageCart() {
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState("");\n  const lastSyncedCartRef = useRef("");
 
   useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
+
+  // Merge the device cart with the signed-in account cart. The server revalidates
+  // every package/subject pair and is authoritative across devices.
+  useEffect(() => {
+    if (!user || !["student", "parent"].includes(user.role)) return;
+    const items = cart.map((item) => ({
+      package_plan_id: item.packageId,
+      selected_subject_id: Number(item.subjectId),
+    }));
+    const syncKey = JSON.stringify(items);
+    if (lastSyncedCartRef.current === syncKey) return;
+    let active = true;
+    mergePackageCart(items)
+      .then((serverCart) => {
+        if (!active) return;
+        for (const item of serverCart.items || []) {
+          addPackageToCart({
+            packageId: item.package_plan_id,
+            subjectId: String(item.subject_id),
+            currency: item.currency,
+          });
+        }
+        lastSyncedCartRef.current = JSON.stringify(readPackageCart().map((item) => ({
+          package_plan_id: item.packageId,
+          selected_subject_id: Number(item.subjectId),
+        })));
+      })
+      .catch((err) => {
+        if (!active) return;
+        lastSyncedCartRef.current = "";
+        setNotice(err?.response?.data?.detail || "Your device cart could not be synced to your account. Your local cart is still available.");
+      });
+    return () => { active = false; };
+  }, [cart, user?.id, user?.role]);
+
   useEffect(() => {
     let active = true;
     Promise.all([getPackages(), getSubjects()])
