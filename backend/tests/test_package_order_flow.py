@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
+from app.models.package import PackagePlan, StudentPackage
 from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentProvider, PaymentStatus
 from app.services.package_order_service import activate_package_order
@@ -23,7 +24,8 @@ def test_consolidated_order_activates_every_line_once(db_session, seed_data, mon
         pricing_snapshot={"version": "test", "items": []},
         idempotency_key=uuid.uuid4(),
     )
-    db_session.add(order)
+    plan = PackagePlan(name="Order test plan", class_count=25, price=Decimal("40.00"), currency="INR", is_active=True)
+    db_session.add_all([order, plan])
     db_session.flush()
 
     lines = [
@@ -39,6 +41,8 @@ def test_consolidated_order_activates_every_line_once(db_session, seed_data, mon
             status=PaymentStatus.created,
             idempotency_key=uuid.uuid4(),
             package_order_id=order.id,
+            package_plan_id=plan.id,
+            package_class_count=25,
             is_order_primary=index == 0,
         )
         for index in range(2)
@@ -52,7 +56,10 @@ def test_consolidated_order_activates_every_line_once(db_session, seed_data, mon
         payment = db.get(Payment, payment_id)
         payment.status = PaymentStatus.paid
         payment.provider_payment_id = provider_payment_id
-        payment.package_id = uuid.uuid4()
+        package = StudentPackage(student_id=student.id, package_plan_id=plan.id, payment_id=payment.id, total_classes=25, classes_used=0, status="active")
+        db.add(package)
+        db.flush()
+        payment.package_id = package.id
         calls.append(payment_id)
 
     monkeypatch.setattr("app.services.package_order_service.activate_package_from_payment", fake_activate)
