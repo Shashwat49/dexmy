@@ -198,6 +198,7 @@ export default function PackageCheckout() {
       studentId,
       currency,
       selectedSubjectId,
+      classCount: pkg.class_count,
     }));
 
     assertCheckoutTotal(checkoutData, pkg);
