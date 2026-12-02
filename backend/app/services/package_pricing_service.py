@@ -1,9 +1,38 @@
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+
+import requests
 
 from app.core.config import settings
 
 
 CENT = Decimal("0.01")
+SUPPORTED_CURRENCIES = {"INR", "USD", "GBP", "EUR"}
+
+
+def get_fx_rate(base_currency: str, quote_currency: str) -> tuple[Decimal, date]:
+    """Fetch a dated reference FX rate; fail closed when the source is unavailable or stale."""
+    base = base_currency.upper()
+    quote = quote_currency.upper()
+    if base == quote:
+        return Decimal("1"), date.today()
+
+    response = requests.get(
+        f"{settings.FX_API_BASE_URL.rstrip('/')}/rate/{base.lower()}/{quote.lower()}",
+        timeout=5,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("base", "").upper() != base or payload.get("quote", "").upper() != quote:
+        raise ValueError("FX provider returned a mismatched currency pair")
+
+    rate = Decimal(str(payload.get("rate")))
+    rate_date = date.fromisoformat(payload["date"])
+    if rate <= 0:
+        raise ValueError("FX provider returned an invalid exchange rate")
+    if (date.today() - rate_date).days > settings.FX_RATE_MAX_AGE_DAYS:
+        raise ValueError("The latest reference FX rate is too old to create a checkout quote")
+    return rate, rate_date
 
 
 def resolve_package_class_count(package_plan, requested_count: int | None = None) -> int:
@@ -21,22 +50,72 @@ def resolve_package_class_count(package_plan, requested_count: int | None = None
     return count
 
 
-def calculate_package_pricing(package_plan, class_count: int | None = None) -> dict:
-    """Calculate a reproducible package price from the server-owned per-class rate."""
+def calculate_package_pricing(
+    package_plan,
+    class_count: int | None = None,
+    *,
+    currency: str | None = None,
+    fx_rates: dict | None = None,
+) -> dict:
+    """Calculate a server-owned price and retain the dated FX inputs used for it."""
     quantity = resolve_package_class_count(package_plan, class_count)
-    original_amount = (Decimal(str(package_plan.price)) * quantity).quantize(CENT, rounding=ROUND_HALF_UP)
+    target_currency = (currency or package_plan.currency).upper()
+    base_currency = package_plan.currency.upper()
+    if target_currency not in SUPPORTED_CURRENCIES:
+        raise ValueError("This package currency is not supported")
+
+    if target_currency == base_currency:
+        price_rate = Decimal("1")
+        price_rate_date = None
+    elif base_currency == "USD" and target_currency in {"GBP", "EUR"}:
+        if not settings.RAZORPAY_INTERNATIONAL_ENABLED:
+            raise ValueError("International package payments are not enabled on this Dexmy account yet")
+        price_rate, price_rate_date = (fx_rates or {}).get(
+            (base_currency, target_currency),
+            (None, None),
+        )
+        if price_rate is None:
+            price_rate, price_rate_date = get_fx_rate(base_currency, target_currency)
+    else:
+        raise ValueError("The selected currency is not available for this package")
+
+    original_unit_price = Decimal(str(package_plan.price))
+    unit_price = (original_unit_price * price_rate).quantize(CENT, rounding=ROUND_HALF_UP)
+    original_amount = (original_unit_price * quantity * price_rate).quantize(CENT, rounding=ROUND_HALF_UP)
     discount_percent = Decimal(str(settings.PACKAGE_DISCOUNT_PERCENT))
     if discount_percent < 0 or discount_percent > 100:
         raise ValueError("PACKAGE_DISCOUNT_PERCENT must be between 0 and 100")
     discount_amount = (original_amount * discount_percent / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
     payable_amount = (original_amount - discount_amount).quantize(CENT, rounding=ROUND_HALF_UP)
+
+    if target_currency == "INR":
+        settlement_rate = Decimal("1")
+        settlement_rate_date = date.today()
+        estimated_settlement_inr = payable_amount
+    else:
+        settlement_rate, settlement_rate_date = (fx_rates or {}).get(
+            (target_currency, "INR"),
+            (None, None),
+        )
+        if settlement_rate is None:
+            settlement_rate, settlement_rate_date = get_fx_rate(target_currency, "INR")
+        estimated_settlement_inr = (payable_amount * settlement_rate).quantize(CENT, rounding=ROUND_HALF_UP)
+
     return {
         "class_count": quantity,
-        "currency": package_plan.currency,
-        "unit_price": Decimal(str(package_plan.price)).quantize(CENT, rounding=ROUND_HALF_UP),
+        "currency": target_currency,
+        "base_currency": base_currency,
+        "base_unit_price": original_unit_price.quantize(CENT, rounding=ROUND_HALF_UP),
+        "unit_price": unit_price,
+        "fx_rate": price_rate,
+        "fx_date": price_rate_date,
+        "fx_rate_to_inr": settlement_rate,
+        "fx_rate_to_inr_date": settlement_rate_date,
+        "fx_source": "Frankfurter daily reference rates" if target_currency != base_currency or target_currency != "INR" else "identity",
+        "estimated_settlement_amount_inr": estimated_settlement_inr,
         "original_amount": original_amount,
         "discount_percent": discount_percent,
         "discount_amount": discount_amount,
         "payable_amount": payable_amount,
-        "pricing_version": "2026-12-02-v1",
+        "pricing_version": "2026-12-02-v2",
     }
