@@ -280,7 +280,7 @@ export default function PackageCheckout() {
     if (!user) {
       const subjectQuery = selectedSubjectId ? `&subject=${encodeURIComponent(selectedSubjectId)}` : "";
       const cartKeyQuery = cartKey ? `&cartKey=${encodeURIComponent(cartKey)}` : "";
-      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}${cartKeyQuery}`)}`);
+      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}&classCount=${pkg.class_count}${subjectQuery}${cartKeyQuery}`)}`);
       return;
     }
     const studentId = resolveStudentId();
