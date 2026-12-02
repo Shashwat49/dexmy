@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     PACKAGE_DISCOUNT_PERCENT: float = 25.0
     PACKAGE_CUSTOM_MIN_CLASSES: int = 25
     PACKAGE_CUSTOM_MAX_CLASSES: int = 500
+    # GBP/EUR checkout remains hidden until Razorpay enables international payments.
+    RAZORPAY_INTERNATIONAL_ENABLED: bool = False
+    FX_API_BASE_URL: str = "https://api.frankfurter.dev/v2"
+    FX_RATE_MAX_AGE_DAYS: int = 7
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USE_TLS: bool = True
