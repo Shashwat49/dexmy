@@ -218,10 +218,16 @@ def replace_package_cart(
         if (item.package_plan_id, item.selected_subject_id) not in desired:
             cart.items.remove(item)
 
-    existing = {(item.package_plan_id, item.selected_subject_id) for item in cart.items}
-    for (plan_id, subject_id), plan in validated.items():
-        if (plan_id, subject_id) not in existing:
-            cart.items.append(PackageCartItem(package_plan_id=plan_id, selected_subject_id=subject_id))
+    existing_items = {(item.package_plan_id, item.selected_subject_id): item for item in cart.items}
+    for (plan_id, subject_id), (plan, quantity) in validated.items():
+        if (plan_id, subject_id) in existing_items:
+            existing_items[(plan_id, subject_id)].class_count_override = quantity if plan.is_custom else None
+        else:
+            cart.items.append(PackageCartItem(
+                package_plan_id=plan_id,
+                selected_subject_id=subject_id,
+                class_count_override=quantity if plan.is_custom else None,
+            ))
 
     db.commit()
     refreshed = db.execute(
