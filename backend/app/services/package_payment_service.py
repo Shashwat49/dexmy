@@ -99,6 +99,7 @@ def get_or_create_payment(
             or existing.package_plan_id != package_plan.id
             or existing_provider != provider
             or existing.selected_subject_id != selected_subject_id
+            or existing.currency != selected_currency
         ):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Idempotency key is already associated with a different payment")
         same_quote = (
@@ -115,6 +116,7 @@ def get_or_create_payment(
             if existing.status != PaymentStatus.created:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This payment cannot be repriced")
             existing.amount = pricing["payable_amount"]
+            existing.currency = selected_currency
             existing.original_amount = pricing["original_amount"]
             existing.discount_amount = pricing["discount_amount"]
             existing.discount_percent = pricing["discount_percent"]
@@ -146,7 +148,7 @@ def get_or_create_payment(
         fx_rate_date=datetime.combine(pricing["fx_rate_to_inr_date"], datetime.min.time(), tzinfo=timezone.utc) if pricing["fx_rate_to_inr_date"] else None,
         package_class_count=pricing["class_count"],
         selected_subject_id=selected_subject_id,
-        currency=package_plan.currency,
+        currency=selected_currency,
         provider=provider,
         status=PaymentStatus.created,
         idempotency_key=idempotency_key,
