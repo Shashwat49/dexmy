@@ -148,6 +148,77 @@ def merge_package_cart(
     return _cart_payload(refreshed)
 
 
+
+@router.put("")
+def replace_package_cart(
+    payload: CartMergeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Replace the account cart with the current device cart after initial merge."""
+    _ensure_customer(current_user)
+    db.execute(select(User.id).where(User.id == current_user.id).with_for_update()).scalar_one()
+    cart = db.execute(
+        select(PackageCart)
+        .options(selectinload(PackageCart.items))
+        .where(PackageCart.owner_id == current_user.id)
+        .with_for_update()
+    ).scalar_one_or_none()
+
+    validated: dict[tuple[uuid.UUID, int], PackagePlan] = {}
+    currencies: set[str] = set()
+    for entry in payload.items:
+        key = (entry.package_plan_id, entry.selected_subject_id)
+        if key in validated:
+            continue
+        plan = get_package_plan(db, entry.package_plan_id)
+        if plan.currency not in {"INR", "USD"}:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This package currency is not supported for checkout")
+        validate_package_selection(db, plan, currency=plan.currency, subject_id=entry.selected_subject_id)
+        if db.get(Subject, entry.selected_subject_id) is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected subject does not exist")
+        validated[key] = plan
+        currencies.add(plan.currency)
+
+    if len(currencies) > 1:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain packages in one currency only")
+
+    if not validated:
+        if cart is not None:
+            db.delete(cart)
+            db.commit()
+        return {"items": [], "currency": None}
+
+    currency = next(iter(currencies))
+    if cart is None:
+        cart = PackageCart(owner_id=current_user.id, currency=currency)
+        db.add(cart)
+        db.flush()
+    else:
+        cart.currency = currency
+
+    desired = set(validated)
+    for item in list(cart.items):
+        if (item.package_plan_id, item.selected_subject_id) not in desired:
+            cart.items.remove(item)
+
+    existing = {(item.package_plan_id, item.selected_subject_id) for item in cart.items}
+    for (plan_id, subject_id), plan in validated.items():
+        if (plan_id, subject_id) not in existing:
+            cart.items.append(PackageCartItem(package_plan_id=plan_id, selected_subject_id=subject_id))
+
+    db.commit()
+    refreshed = db.execute(
+        select(PackageCart)
+        .options(
+            selectinload(PackageCart.items).selectinload(PackageCartItem.package_plan),
+            selectinload(PackageCart.items).selectinload(PackageCartItem.subject),
+        )
+        .where(PackageCart.id == cart.id)
+    ).scalar_one()
+    return _cart_payload(refreshed)
+
+
 @router.delete("")
 def clear_package_cart(
     current_user: User = Depends(get_current_user),
