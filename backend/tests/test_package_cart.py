@@ -146,3 +146,43 @@ def test_replace_cart_removes_items_and_empty_payload_clears_cart(client, db_ses
     assert cleared.status_code == 200
     assert cleared.json()["items"] == []
     assert db_session.query(PackageCart).filter_by(owner_id=user.id).count() == 0
+
+
+
+def test_custom_quantity_is_persisted_and_validated_in_account_cart(client, db_session, auth_headers):
+    user = _user(db_session)
+    math = Subject(name="Custom Math")
+    db_session.add(math)
+    db_session.commit()
+    plan = PackagePlan(
+        name="Customize Your Package",
+        class_count=25,
+        price=Decimal("2000.00"),
+        currency="INR",
+        is_custom=True,
+        is_active=True,
+        subjects=[math],
+    )
+    db_session.add(plan)
+    db_session.commit()
+    headers = auth_headers(str(user.id), "student")
+
+    response = client.put(
+        "/api/v1/cart/merge",
+        headers=headers,
+        json={"items": [{"package_plan_id": str(plan.id), "selected_subject_id": math.id, "class_count": 60}]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["items"][0]["class_count"] == 60
+    assert response.json()["items"][0]["is_custom"] is True
+
+    invalid = client.put(
+        "/api/v1/cart",
+        headers=headers,
+        json={"items": [{"package_plan_id": str(plan.id), "selected_subject_id": math.id, "class_count": 501}]},
+    )
+    assert invalid.status_code == 422
+
+    restored = client.get("/api/v1/cart", headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()["items"][0]["class_count"] == 60
