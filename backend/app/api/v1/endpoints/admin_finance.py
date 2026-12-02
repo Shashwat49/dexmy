@@ -27,14 +27,30 @@ def finance_summary(
 ):
     totals = db.execute(
         select(
-            func.coalesce(func.sum(Payment.amount).filter(Payment.status == PaymentStatus.paid), 0),
-            func.coalesce(func.sum(Payment.amount).filter(Payment.status == PaymentStatus.refunded), 0),
+            func.coalesce(func.sum(Payment.amount).filter((Payment.status == PaymentStatus.paid) & (Payment.currency == "INR")), 0),
+            func.coalesce(func.sum(Payment.amount).filter((Payment.status == PaymentStatus.refunded) & (Payment.currency == "INR")), 0),
             func.count(Payment.id).filter(Payment.status == PaymentStatus.created),
             func.count(Payment.id).filter(Payment.status == PaymentStatus.failed),
             func.count(Payment.id).filter(Payment.status == PaymentStatus.paid),
             func.count(Payment.id).filter(Payment.status == PaymentStatus.refunded),
         )
     ).one()
+
+    currency_rows = db.execute(
+        select(
+            Payment.currency,
+            func.coalesce(func.sum(Payment.amount).filter(Payment.status == PaymentStatus.paid), 0),
+            func.coalesce(func.sum(Payment.amount).filter(Payment.status == PaymentStatus.refunded), 0),
+        ).group_by(Payment.currency).order_by(Payment.currency)
+    ).all()
+    estimated_settlement_inr = db.scalar(
+        select(func.coalesce(func.sum(Payment.estimated_settlement_amount_inr), 0))
+        .where(Payment.status == PaymentStatus.paid)
+    ) or 0
+    actual_settlement_inr = db.scalar(
+        select(func.coalesce(func.sum(Payment.actual_settlement_amount_inr), 0))
+        .where(Payment.status == PaymentStatus.paid)
+    ) or 0
 
     payout_counts = db.execute(
         select(
@@ -63,6 +79,12 @@ def finance_summary(
         held_payouts=payout_counts[2],
         paid_payouts=payout_counts[3],
         outstanding_payout_amount=payout_counts[4],
+        estimated_settlement_inr=estimated_settlement_inr,
+        actual_settlement_inr=actual_settlement_inr,
+        currency_totals=[
+            {"currency": row[0], "paid_amount": row[1], "refunded_amount": row[2]}
+            for row in currency_rows
+        ],
     )
 
 
@@ -104,6 +126,15 @@ def list_payments(
             "invoice_available": payment.package_plan_id is not None and payment.status == PaymentStatus.paid,
             "email_delivery_status": email_status,
             "amount": float(payment.amount),
+            "original_amount": float(payment.original_amount) if payment.original_amount is not None else float(payment.amount),
+            "discount_amount": float(payment.discount_amount) if payment.discount_amount is not None else 0.0,
+            "discount_percent": float(payment.discount_percent) if payment.discount_percent is not None else 0.0,
+            "package_class_count": payment.package_class_count,
+            "estimated_settlement_amount_inr": float(payment.estimated_settlement_amount_inr) if payment.estimated_settlement_amount_inr is not None else None,
+            "actual_settlement_amount_inr": float(payment.actual_settlement_amount_inr) if payment.actual_settlement_amount_inr is not None else None,
+            "fx_rate_to_inr": float(payment.fx_rate_to_inr) if payment.fx_rate_to_inr is not None else None,
+            "fx_rate_source": payment.fx_rate_source,
+            "fx_rate_date": payment.fx_rate_date.isoformat() if payment.fx_rate_date else None,
             "currency": payment.currency,
             "provider": payment.provider.value if hasattr(payment.provider, "value") else str(payment.provider),
             "provider_order_id": payment.provider_order_id,

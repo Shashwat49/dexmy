@@ -147,7 +147,14 @@ export default function AdminPayments() {
                       <td className="px-5 py-4 font-mono text-xs">{p.id}</td>
                       <td className="px-5 py-4">{p.student_name || p.student_id || "—"}</td>
                       <td className="px-5 py-4 font-semibold">{p.package_name || "Class Booking"}</td>
-                      <td className="px-5 py-4 whitespace-nowrap">{p.currency} {Number(p.amount || 0).toFixed(2)}</td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        {Number(p.discount_amount || 0) > 0 && <div className="text-xs text-chalk-muted line-through">{p.currency} {Number(p.original_amount || 0).toFixed(2)}</div>}
+                        <div className="font-semibold">{p.currency} {Number(p.amount || 0).toFixed(2)}</div>
+                        {Number(p.discount_amount || 0) > 0 && <div className="text-xs text-brand-gold">{Number(p.discount_percent || 0)}% discount · saved {p.currency} {Number(p.discount_amount).toFixed(2)}</div>}
+                        {p.estimated_settlement_amount_inr != null && <div className="mt-1 text-xs text-chalk-muted">Indicative INR conversion: ₹{Number(p.estimated_settlement_amount_inr).toFixed(2)}</div>}
+                        {p.status === "paid" && p.actual_settlement_amount_inr == null && <div className="text-xs text-amber-400">Actual settlement pending reconciliation</div>}
+                        {p.actual_settlement_amount_inr != null && <div className="mt-1 text-xs text-emerald-400">Actual INR settlement: ₹{Number(p.actual_settlement_amount_inr).toFixed(2)}</div>}
+                      </td>
                       <td className="px-5 py-4 capitalize">{p.provider || "—"}</td>
                       <td className="px-5 py-4">
                         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusClasses[p.status] || "bg-panel text-chalk-muted"}`}>

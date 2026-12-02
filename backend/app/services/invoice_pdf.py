@@ -103,11 +103,22 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
         pdf.drawString(margin + 12, row_top - 69, f"Purchased class count: {payment.package_class_count}")
 
     amount = f"{payment.currency} {payment.amount}"
-    pdf.setFillColor(GREEN)
-    pdf.setFont("Helvetica-Bold", 12)
-    pdf.drawRightString(page_width - margin - 12, row_top - 53, amount)
+    original_amount = payment.original_amount if getattr(payment, "original_amount", None) is not None else payment.amount
+    discount_amount = payment.discount_amount if getattr(payment, "discount_amount", None) is not None else 0
+    discount_percent = payment.discount_percent if getattr(payment, "discount_percent", None) is not None else 0
+    original_text = f"{payment.currency} {original_amount}"
+    discount_text = f"- {payment.currency} {discount_amount}"
 
-    total_y = row_top - 116
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    pdf.drawString(margin + 12, row_top - 88, "Original package price")
+    pdf.drawRightString(page_width - margin - 12, row_top - 88, original_text)
+    if float(discount_amount or 0) > 0:
+        pdf.setFillColor(RED)
+        pdf.drawString(margin + 12, row_top - 105, f"Package discount ({discount_percent}%)")
+        pdf.drawRightString(page_width - margin - 12, row_top - 105, discount_text)
+
+    total_y = row_top - 145
     pdf.setStrokeColor(colors.HexColor("#DCE3DE"))
     pdf.setLineWidth(0.8)
     pdf.line(page_width - margin - 205, total_y + 20, page_width - margin, total_y + 20)
@@ -130,5 +141,86 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
     pdf.setFont("Helvetica", 8)
     pdf.drawCentredString(page_width / 2, 50, "Generated from Dexmy's recorded payment details. No taxes or additional charges are stated.")
     pdf.showPage()
+    pdf.save()
+    return output.getvalue()
+
+
+def render_package_order_invoice(order, payments, *, payer_name: str, student_name: str | None, package_lines: list[dict]) -> bytes:
+    """Render one invoice for a consolidated package order using its persisted totals."""
+    output = BytesIO()
+    page_width, page_height = A4
+    pdf = canvas.Canvas(output, pagesize=A4, pageCompression=1)
+    order_ref = str(order.id).replace("-", "").upper()
+    created_at = order.created_at
+    invoice_year = created_at.year if isinstance(created_at, datetime) else "NA"
+    invoice_number = f"DEX-{invoice_year}-ORD-{order_ref}"
+    pdf.setTitle(f"Dexmy invoice {invoice_number}")
+    pdf.setAuthor("Dexmy")
+    margin = 52
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica-Bold", 23)
+    pdf.drawString(margin, page_height - 76, "DEXMY")
+    pdf.setFont("Helvetica-Bold", 24)
+    pdf.drawRightString(page_width - margin, page_height - 74, "INVOICE")
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    pdf.drawRightString(page_width - margin, page_height - 93, "Consolidated package order")
+    top = page_height - 125
+    pdf.setStrokeColor(GOLD)
+    pdf.setLineWidth(2)
+    pdf.line(margin, top, page_width - margin, top)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin, top - 25, "INVOICE REFERENCE")
+    pdf.drawString(page_width / 2, top - 25, "ORDER STATUS")
+    pdf.drawString(margin, top - 58, "BILLED TO")
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(margin, top - 40, invoice_number)
+    pdf.drawString(page_width / 2, top - 40, str(order.status).upper())
+    pdf.drawString(margin, top - 75, payer_name or "Account holder")
+    pdf.setFillColor(MUTED)
+    pdf.drawString(margin, top - 91, f"Student: {student_name}" if student_name else "Student: Not recorded")
+    row_top = top - 125
+    pdf.setFillColor(GREEN)
+    pdf.roundRect(margin, row_top - 28, page_width - 2 * margin, 30, 5, fill=1, stroke=0)
+    pdf.setFillColor(colors.white)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin + 10, row_top - 18, "PACKAGE / SUBJECT")
+    pdf.drawRightString(page_width - margin - 10, row_top - 18, "CLASSES")
+    y = row_top - 48
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica", 9)
+    for line in package_lines[:18]:
+        label = str(line.get("label") or "Tutoring package")[:68]
+        pdf.drawString(margin + 10, y, label)
+        pdf.drawRightString(page_width - margin - 10, y, str(line.get("class_count") or 0))
+        y -= 17
+        if y < 190:
+            pdf.showPage()
+            y = page_height - 70
+            pdf.setFillColor(GREEN)
+            pdf.setFont("Helvetica", 9)
+    if len(package_lines) > 18:
+        pdf.setFillColor(MUTED)
+        pdf.drawString(margin + 10, y, f"+ {len(package_lines) - 18} additional package line(s)")
+        y -= 20
+    y -= 12
+    pdf.setStrokeColor(colors.HexColor("#DCE3DE"))
+    pdf.line(page_width - margin - 220, y, page_width - margin, y)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    currency = order.currency
+    pdf.drawString(page_width - margin - 220, y - 18, "Original package total")
+    pdf.drawRightString(page_width - margin, y - 18, f"{currency} {order.original_amount}")
+    pdf.drawString(page_width - margin - 220, y - 36, f"Package discount ({order.discount_percent}%)")
+    pdf.drawRightString(page_width - margin, y - 36, f"- {currency} {order.discount_amount}")
+    pdf.setFillColor(RED)
+    pdf.setFont("Helvetica-Bold", 14)
+    pdf.drawString(page_width - margin - 220, y - 64, "Total paid")
+    pdf.drawRightString(page_width - margin, y - 64, f"{currency} {order.amount}")
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 8)
+    pdf.drawCentredString(page_width / 2, 48, f"Order reference: {order.id} · Generated from Dexmy's recorded payment details.")
     pdf.save()
     return output.getvalue()

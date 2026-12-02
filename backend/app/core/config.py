@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     CLASS_REMINDER_MINUTES_BEFORE: int = 30
     PURCHASE_EMAILS_ENABLED: bool = False
     PURCHASE_EMAIL_INTERVAL_SECONDS: int = 30
+    # Package discounts and custom quantity limits are server-controlled.
+    PACKAGE_DISCOUNT_PERCENT: float = 25.0
+    PACKAGE_CUSTOM_MIN_CLASSES: int = 25
+    PACKAGE_CUSTOM_MAX_CLASSES: int = 500
+    # GBP/EUR checkout remains hidden until Razorpay enables international payments.
+    RAZORPAY_INTERNATIONAL_ENABLED: bool = False
+    FX_API_BASE_URL: str = "https://api.frankfurter.dev/v2"
+    FX_RATE_MAX_AGE_DAYS: int = 7
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USE_TLS: bool = True

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
-    admin, admin_dashboard, admin_students, admin_teachers, admin_bookings, admin_package_schedules, class_reviews, admin_teacher_candidates, admin_teacher_profile_requests, admin_packages, admin_student_packages, admin_payouts, admin_finance, package_payments, package_payment_webhooks, package_cart, academic_programs, auth, bookings, package_bookings, classroom, external_class_records, admin_meet_class_records, admin_no_show_class_records, marketing, parents, students, teachers, users, payments, system, profiles, subjects, whatsapp, packages,
+    admin, admin_dashboard, admin_students, admin_teachers, admin_bookings, admin_package_schedules, class_reviews, admin_teacher_candidates, admin_teacher_profile_requests, admin_packages, admin_student_packages, admin_payouts, admin_finance, package_payments, package_payment_webhooks, package_orders, package_cart, academic_programs, auth, bookings, package_bookings, classroom, external_class_records, admin_meet_class_records, admin_no_show_class_records, marketing, parents, students, teachers, users, payments, system, profiles, subjects, whatsapp, packages,
 )
 api_router=APIRouter()
 api_router.include_router(auth.router,prefix="/auth",tags=["auth"])
@@ -36,6 +36,7 @@ api_router.include_router(admin_finance.router,prefix="/admin/finance",tags=["ad
 api_router.include_router(payments.router,prefix="/payments",tags=["payments"])
 api_router.include_router(package_payments.router,prefix="/payments/packages",tags=["package-payments"])
 api_router.include_router(package_payment_webhooks.router,prefix="/payments/packages",tags=["package-payment-webhooks"])
+api_router.include_router(package_orders.router,prefix="/payments/packages/orders",tags=["package-orders"])
 api_router.include_router(system.router,prefix="/system",tags=["system"])
 api_router.include_router(profiles.router,prefix="/profiles",tags=["profiles"])
 api_router.include_router(subjects.router,prefix="/subjects",tags=["subjects"])

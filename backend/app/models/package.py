@@ -101,6 +101,7 @@ class PackageCartItem(Base):
     cart_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("package_carts.id", ondelete="CASCADE"), nullable=False, index=True)
     package_plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("package_plans.id", ondelete="RESTRICT"), nullable=False)
     selected_subject_id: Mapped[int] = mapped_column(Integer, ForeignKey("subjects.id", ondelete="RESTRICT"), nullable=False)
+    class_count_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     cart: Mapped["PackageCart"] = relationship(back_populates="items")
     package_plan: Mapped["PackagePlan"] = relationship()

@@ -10,6 +10,7 @@ test("passes the selected subject and locked currency into package checkout", ()
     studentId: "student-1",
     currency: "USD",
     selectedSubjectId: "42",
+    classCount: 50,
   }), {
     package_plan_id: "plan-42",
     provider: "stripe",
@@ -17,6 +18,7 @@ test("passes the selected subject and locked currency into package checkout", ()
     student_id: "student-1",
     currency: "USD",
     selected_subject_id: "42",
+    class_count: 50,
   });
 });
 

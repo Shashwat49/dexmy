@@ -16,11 +16,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
 from app.db.session import SessionLocal
+from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.purchase_email import PurchaseEmailDelivery
 from app.models.user import User
 from app.models.package import PackagePlan
-from app.services.invoice_pdf import render_payment_invoice
+from app.models.teacher import Subject
+from app.services.invoice_pdf import render_package_order_invoice, render_payment_invoice
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
@@ -185,21 +187,59 @@ def process_due_purchase_emails() -> int:
                 if payer is None or not payer.email or plan is None:
                     raise RuntimeError("Purchase email recipient or package details are unavailable")
 
-                invoice_pdf = render_payment_invoice(
-                    payment,
-                    payer_name=payer.full_name,
-                    student_name=student.full_name if student else None,
-                )
+                if payment.package_order_id is not None:
+                    package_order = db.get(PackageOrder, payment.package_order_id)
+                    order_payments = db.scalars(
+                        select(Payment).where(Payment.package_order_id == payment.package_order_id).order_by(Payment.created_at.asc())
+                    ).all()
+                    if package_order is None or package_order.status != "paid" or not order_payments:
+                        raise RuntimeError("Confirmed consolidated package order is unavailable for purchase email")
+                    package_lines = []
+                    total_classes = 0
+                    for order_payment in order_payments:
+                        order_plan = db.get(PackagePlan, order_payment.package_plan_id)
+                        if order_plan is None:
+                            raise RuntimeError("A package in the consolidated order no longer exists")
+                        count = order_payment.package_class_count or order_plan.class_count
+                        total_classes += count
+                        package_lines.append({
+                            "label": f"{order_plan.name} · {(db.get(Subject, order_payment.selected_subject_id).name if order_payment.selected_subject_id and db.get(Subject, order_payment.selected_subject_id) else 'Subject')}",
+                            "class_count": count,
+                        })
+                    invoice_pdf = render_package_order_invoice(
+                        package_order,
+                        order_payments,
+                        payer_name=payer.full_name,
+                        student_name=student.full_name if student else None,
+                        package_lines=package_lines,
+                    )
+                    email_package_name = f"{len(order_payments)} learning packages"
+                    email_class_count = total_classes
+                    email_amount = str(package_order.amount)
+                    email_currency = package_order.currency
+                    email_reference = str(package_order.id)
+                    invoice_name = f"dexmy-invoice-order-{package_order.id}.pdf"
+                else:
+                    invoice_pdf = render_payment_invoice(
+                        payment,
+                        payer_name=payer.full_name,
+                        student_name=student.full_name if student else None,
+                    )
+                    email_package_name = plan.name
+                    email_class_count = payment.package_class_count or plan.class_count
+                    email_amount = str(payment.amount)
+                    email_currency = payment.currency
+                    email_reference = str(payment.id)
+                    invoice_name = f"dexmy-invoice-{payment.id}.pdf"
                 plain, html = _render_purchase_message(
                     payer_name=payer.full_name,
                     student_name=student.full_name if student else "the student",
-                    package_name=plan.name,
-                    class_count=payment.package_class_count or plan.class_count,
-                    amount=str(payment.amount),
-                    currency=payment.currency,
-                    payment_id=str(payment.id),
+                    package_name=email_package_name,
+                    class_count=email_class_count,
+                    amount=email_amount,
+                    currency=email_currency,
+                    payment_id=email_reference,
                 )
-                invoice_name = f"dexmy-invoice-{payment.id}.pdf"
                 _send_purchase_email(
                     payer.email,
                     "Your Dexmy package purchase is confirmed",

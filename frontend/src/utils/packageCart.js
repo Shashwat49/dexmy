@@ -1,5 +1,5 @@
 const STORAGE_KEY = "dexmy.package-cart.v1";
-const CURRENCIES = new Set(["INR", "USD"]);
+const CURRENCIES = new Set(["INR", "USD", "GBP", "EUR"]);
 
 function storage() {
   try { return typeof window !== "undefined" ? window.localStorage : null; }
@@ -16,6 +16,9 @@ function normalizeItem(item) {
     packageId,
     subjectId,
     currency,
+    classCount: Number.isInteger(Number(item?.classCount)) && Number(item.classCount) >= 25
+      ? Math.min(500, Number(item.classCount))
+      : null,
     addedAt: Number.isFinite(Number(item?.addedAt)) ? Number(item.addedAt) : Date.now(),
   };
 }

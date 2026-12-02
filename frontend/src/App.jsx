@@ -45,6 +45,7 @@ const TeacherClassRecords = lazy(() => import("./pages/dashboard/teacher/Teacher
 const CourseDetails = lazy(() => import("./pages/dashboard/CourseDetails"));
 const Packages = lazy(() => import("./pages/Packages"));
 const PackageCart = lazy(() => import("./pages/PackageCart"));
+const PackageOrderCheckout = lazy(() => import("./pages/PackageOrderCheckout"));
 const PackageCheckout = lazy(() => import("./pages/dashboard/PackageCheckout"));
 const MyLearningPackages = lazy(() => import("./pages/dashboard/MyLearningPackages"));
 const Classroom = lazy(() => import("./pages/ClassroomMediaGuard"));
@@ -98,6 +99,7 @@ export default function App() {
         <Route path="/terms" element={<Terms />} />
         <Route path="/packages" element={<Packages />} />
         <Route path="/checkout/cart" element={<PackageCart />} />
+        <Route path="/checkout/cart/order" element={<PackageOrderCheckout />} />
         <Route path="/checkout/package" element={<PackageCheckout />} />
         <Route path="/sat-tutoring" element={<ProgramPage slug="sat" />} />
         <Route path="/psat-tutoring" element={<ProgramPage slug="psat" />} />

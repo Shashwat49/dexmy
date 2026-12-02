@@ -5,12 +5,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.package import PackageCart, PackageCartItem, PackagePlan
 from app.models.teacher import Subject
 from app.models.user import User, UserRole
 from app.services.package_payment_service import get_package_plan, validate_package_selection
+from app.services.package_pricing_service import resolve_package_class_count
 
 router = APIRouter()
 
@@ -18,6 +20,8 @@ router = APIRouter()
 class CartItemInput(BaseModel):
     package_plan_id: uuid.UUID
     selected_subject_id: int = Field(ge=1)
+    class_count: int | None = Field(default=None, ge=25, le=500)
+    currency: str | None = Field(default=None, pattern="^(INR|USD|GBP|EUR)$")
 
 
 class CartMergeRequest(BaseModel):
@@ -41,7 +45,8 @@ def _cart_payload(cart: PackageCart | None) -> dict:
                 "subject_id": item.selected_subject_id,
                 "currency": cart.currency,
                 "package_name": item.package_plan.name,
-                "class_count": item.package_plan.class_count,
+                "class_count": item.class_count_override or (settings.PACKAGE_CUSTOM_MIN_CLASSES if item.package_plan.is_custom else item.package_plan.class_count),
+                "is_custom": item.package_plan.is_custom,
                 "price": str(item.package_plan.price),
                 "added_at": item.added_at.isoformat() if item.added_at else None,
             }
@@ -90,7 +95,7 @@ def merge_package_cart(
         .with_for_update()
     ).scalar_one_or_none()
 
-    incoming: list[tuple[PackagePlan, int]] = []
+    incoming: list[tuple[PackagePlan, int, int]] = []
     seen: set[tuple[uuid.UUID, int]] = set()
     requested_currency: str | None = None
 
@@ -100,20 +105,25 @@ def merge_package_cart(
             continue
         seen.add(key)
         plan = get_package_plan(db, entry.package_plan_id)
-        validate_package_selection(db, plan, currency=plan.currency, subject_id=entry.selected_subject_id)
+        selected_currency = entry.currency or plan.currency
+        validate_package_selection(db, plan, currency=selected_currency, subject_id=entry.selected_subject_id)
+        try:
+            quantity = resolve_package_class_count(plan, entry.class_count)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         if db.get(Subject, entry.selected_subject_id) is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected subject does not exist")
         if requested_currency is None:
-            requested_currency = plan.currency
-        elif requested_currency != plan.currency:
+            requested_currency = selected_currency
+        elif requested_currency != selected_currency:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain packages in one currency only")
 
-        if cart is not None and cart.currency != plan.currency and cart.items:
+        if cart is not None and cart.currency != selected_currency and cart.items:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Your saved cart uses {cart.currency}. Complete or clear that cart before adding {plan.currency} packages.",
+                detail=f"Your saved cart uses {cart.currency}. Complete or clear that cart before adding {selected_currency} packages.",
             )
-        incoming.append((plan, entry.selected_subject_id))
+        incoming.append((plan, entry.selected_subject_id, quantity))
 
     if cart is None and incoming:
         cart = PackageCart(owner_id=current_user.id, currency=requested_currency)
@@ -123,15 +133,20 @@ def merge_package_cart(
         cart.currency = requested_currency
 
     if cart is not None:
-        existing = {(item.package_plan_id, item.selected_subject_id) for item in cart.items}
-        for plan, subject_id in incoming:
+        existing_items = {(item.package_plan_id, item.selected_subject_id): item for item in cart.items}
+        for plan, subject_id, quantity in incoming:
             key = (plan.id, subject_id)
-            if key in existing:
+            if key in existing_items:
+                existing_items[key].class_count_override = quantity if plan.is_custom else None
                 continue
-            if len(existing) >= 30:
+            if len(existing_items) >= 30:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain at most 30 package selections")
-            cart.items.append(PackageCartItem(package_plan_id=plan.id, selected_subject_id=subject_id))
-            existing.add(key)
+            cart.items.append(PackageCartItem(
+                package_plan_id=plan.id,
+                selected_subject_id=subject_id,
+                class_count_override=quantity if plan.is_custom else None,
+            ))
+            existing_items[key] = cart.items[-1]
 
     db.commit()
     if cart is None:
@@ -165,20 +180,23 @@ def replace_package_cart(
         .with_for_update()
     ).scalar_one_or_none()
 
-    validated: dict[tuple[uuid.UUID, int], PackagePlan] = {}
+    validated: dict[tuple[uuid.UUID, int], tuple[PackagePlan, int]] = {}
     currencies: set[str] = set()
     for entry in payload.items:
         key = (entry.package_plan_id, entry.selected_subject_id)
         if key in validated:
             continue
         plan = get_package_plan(db, entry.package_plan_id)
-        if plan.currency not in {"INR", "USD"}:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This package currency is not supported for checkout")
-        validate_package_selection(db, plan, currency=plan.currency, subject_id=entry.selected_subject_id)
+        selected_currency = entry.currency or plan.currency
+        validate_package_selection(db, plan, currency=selected_currency, subject_id=entry.selected_subject_id)
+        try:
+            quantity = resolve_package_class_count(plan, entry.class_count)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         if db.get(Subject, entry.selected_subject_id) is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected subject does not exist")
-        validated[key] = plan
-        currencies.add(plan.currency)
+        validated[key] = (plan, quantity)
+        currencies.add(selected_currency)
 
     if len(currencies) > 1:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain packages in one currency only")
@@ -202,10 +220,16 @@ def replace_package_cart(
         if (item.package_plan_id, item.selected_subject_id) not in desired:
             cart.items.remove(item)
 
-    existing = {(item.package_plan_id, item.selected_subject_id) for item in cart.items}
-    for (plan_id, subject_id), plan in validated.items():
-        if (plan_id, subject_id) not in existing:
-            cart.items.append(PackageCartItem(package_plan_id=plan_id, selected_subject_id=subject_id))
+    existing_items = {(item.package_plan_id, item.selected_subject_id): item for item in cart.items}
+    for (plan_id, subject_id), (plan, quantity) in validated.items():
+        if (plan_id, subject_id) in existing_items:
+            existing_items[(plan_id, subject_id)].class_count_override = quantity if plan.is_custom else None
+        else:
+            cart.items.append(PackageCartItem(
+                package_plan_id=plan_id,
+                selected_subject_id=subject_id,
+                class_count_override=quantity if plan.is_custom else None,
+            ))
 
     db.commit()
     refreshed = db.execute(

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SEO from "../components/SEO";
-import { getPackages } from "../api/packages";
+import { getPackages, getPackageCurrencies } from "../api/packages";
 import { getAcademicPrograms } from "../api/academicPrograms";
 import { getPackagesForSelection } from "../utils/packageSelection";
 import { addPackageToCart, readPackageCart, subscribePackageCart } from "../utils/packageCart";
@@ -9,12 +9,13 @@ import { addPackageToCart, readPackageCart, subscribePackageCart } from "../util
 
 export default function Packages() {
   const [packages, setPackages] = useState([]);
+  const [supportedCurrencies, setSupportedCurrencies] = useState(["INR", "USD"]);
   const [programs, setPrograms] = useState([]);
   const [selectedProgramId, setSelectedProgramId] = useState(() => new URLSearchParams(window.location.search).get("program") || "");
   const [selectedSubjectId, setSelectedSubjectId] = useState(() => new URLSearchParams(window.location.search).get("subject") || "");
   const [currency, setCurrency] = useState(() => {
     const requestedCurrency = new URLSearchParams(window.location.search).get("currency");
-    return ["INR", "USD"].includes(requestedCurrency) ? requestedCurrency : "";
+    return ["INR", "USD", "GBP", "EUR"].includes(requestedCurrency) ? requestedCurrency : "";
   });
   const [error, setError] = useState("");
   const [cart, setCart] = useState(readPackageCart);
@@ -28,12 +29,15 @@ export default function Packages() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getAcademicPrograms(), getPackages()])
-      .then(([programData, packageData]) => {
+    Promise.all([getAcademicPrograms(), getPackages(), getPackageCurrencies().catch(() => ({ currencies: ["INR", "USD"] }))])
+      .then(([programData, packageData, currencyData]) => {
         if (!mounted) return;
         const availablePrograms = Array.isArray(programData) ? programData : [];
         setPrograms(availablePrograms);
         setPackages(Array.isArray(packageData) ? packageData : []);
+        const enabledCurrencies = Array.isArray(currencyData?.currencies) ? currencyData.currencies : ["INR", "USD"];
+        setSupportedCurrencies(enabledCurrencies);
+        if (currency && !enabledCurrencies.includes(currency)) setCurrency("");
         if (selectedSubjectId && !selectedProgramId) {
           const matchingProgram = availablePrograms.find((program) => program.subjects?.some((subject) => String(subject.id) === String(selectedSubjectId)));
           if (matchingProgram) setSelectedProgramId(String(matchingProgram.id));
@@ -134,14 +138,23 @@ export default function Packages() {
             <button type="button" onClick={() => setCurrency("")} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit currency</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {[{ code: "INR", label: "INR · Indian rupee", symbol: "₹" }, { code: "USD", label: "USD · US dollar", symbol: "$" }].map((option) => <button key={option.code} type="button" aria-pressed={currency === option.code} onClick={() => setCurrency(option.code)} className={`rounded-xl border px-5 py-4 text-left font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${currency === option.code ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}><span aria-hidden="true" className="mr-3 text-brand-gold">{option.symbol}</span>{option.label}</button>)}
+            {supportedCurrencies.map((code) => {
+              const options = {
+                INR: { label: "Indian rupee", symbol: "₹" },
+                USD: { label: "US dollar", symbol: "$" },
+                GBP: { label: "British pound", symbol: "£" },
+                EUR: { label: "Euro", symbol: "€" },
+              };
+              const option = options[code];
+              return <button key={code} type="button" aria-pressed={currency === code} onClick={() => setCurrency(code)} className={`rounded-xl border px-5 py-4 text-left font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${currency === code ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}><span aria-hidden="true" className="mr-3 text-brand-gold">{option.symbol}</span>{code} · {option.label}</button>;
+            })}
           </div>
         </section>}
 
         {selectedSubject && currency && <section aria-labelledby="plans-heading" className="mt-10">
           <div className="mb-5"><p className="text-sm text-chalk-muted">{selectedProgram?.name} · {selectedSubject.name} · {currency}</p><h2 id="plans-heading" className="mt-1 text-2xl font-semibold">4. Available packages</h2></div>
-          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={() => {
-            const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency });
+          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={(classCount) => {
+            const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency, classCount });
             setCart(result.cart);
             setCartMessage(result.added ? `${pkg.name} added to your cart.` : result.reason === "duplicate" ? "This package is already in your cart for the selected subject." : result.reason === "currency" ? "Your cart uses a different currency. Finish or clear that cart before adding another currency." : "This item could not be added to your cart.");
           }} />)}</div>
@@ -154,14 +167,35 @@ export default function Packages() {
 }
 
 function PackageCard({ pkg, currency, subjectId, onAdd }) {
-  const price = Number(pkg.price);
-  const custom = pkg.is_custom || !pkg.class_count;
+  const [classCount, setClassCount] = useState(Number(pkg.class_count));
+  const originalPrice = Number(pkg.price);
+  const discountPercent = Number(pkg.discount_percent ?? 25);
+  const discountedPrice = originalPrice * (1 - discountPercent / 100);
+  const custom = Boolean(pkg.is_custom);
+  const originalTotal = originalPrice * classCount;
+  const savings = Math.round(originalTotal * discountPercent) / 100;
+  const payableTotal = originalTotal - savings;
+  const symbol = ({ INR: "₹", USD: "$", GBP: "£", EUR: "€" })[currency] || currency;
+  const checkoutUrl = `/checkout/package?package=${encodeURIComponent(pkg.id)}&currency=${currency}&subject=${encodeURIComponent(subjectId)}&classCount=${classCount}`;
   return <article className="flex flex-col rounded-2xl border border-chalk-faint bg-panel p-6">
-    <div className="text-sm text-chalk-muted">{custom ? `Custom plan · ${pkg.class_count} classes` : `${pkg.class_count} live classes`}</div>
+    {pkg.class_count === 75 && <span className="mb-3 inline-flex w-fit rounded-full bg-brand-gold/15 px-3 py-1 text-xs font-semibold text-brand-gold">Recommended · Accelerator</span>}
+    <div className="text-sm text-chalk-muted">{custom ? "Custom package" : `${pkg.class_count} live classes`}</div>
     <h3 className="mt-2 text-xl font-semibold">{pkg.name}</h3>
-    <div className="mt-7"><span className="text-4xl font-semibold">{currency === "INR" ? "₹" : "$"}{price.toFixed(2).replace(/\.00$/, "")}</span><span className="ml-2 text-sm text-chalk-muted">/ class</span></div>
-    <p className="mt-3 text-sm text-chalk-muted">{custom ? `Currently configured for ${pkg.class_count} classes.` : `${pkg.class_count} classes at ${currency === "INR" ? "₹" : "$"}${(price * pkg.class_count).toFixed(2).replace(/\.00$/, "")} total.`}</p>
-    <button type="button" onClick={onAdd} className="mt-7 inline-flex justify-center rounded-xl border border-brand-gold px-4 py-3 text-sm font-semibold text-brand-gold transition-colors hover:bg-brand-gold/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Add to cart</button>
-    <Link to={`/checkout/package?package=${encodeURIComponent(pkg.id)}&currency=${currency}&subject=${encodeURIComponent(subjectId)}`} className="mt-2 inline-flex justify-center rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Buy this package now</Link>
+    {custom && <label className="mt-4 block text-sm text-chalk-muted">
+      Number of classes ({pkg.custom_min_classes || 25}–{pkg.custom_max_classes || 500})
+      <input type="number" min={pkg.custom_min_classes || 25} max={pkg.custom_max_classes || 500} step="1" value={classCount} onChange={(event) => setClassCount(Number(event.target.value))} className="mt-2 w-full rounded-lg border border-chalk-faint bg-panel-2 px-3 py-2.5 text-chalk" />
+    </label>}
+    <div className="mt-6">
+      <div className="text-sm text-chalk-muted line-through">{symbol}{originalPrice.toFixed(2)} / class</div>
+      <div className="mt-1"><span className="text-4xl font-semibold">{symbol}{discountedPrice.toFixed(2)}</span><span className="ml-2 text-sm text-chalk-muted">/ class</span></div>
+      <span className="mt-2 inline-flex rounded-full bg-brand-red/10 px-2.5 py-1 text-xs font-semibold text-brand-red">{discountPercent}% OFF</span>
+    </div>
+    <div className="mt-4 space-y-1 text-sm">
+      <p className="text-chalk-muted">{classCount} classes · Original {symbol}{originalTotal.toFixed(2)}</p>
+      <p className="text-brand-gold">You save {symbol}{savings.toFixed(2)}</p>
+      <p className="text-lg font-bold">Pay {symbol}{payableTotal.toFixed(2)}</p>
+    </div>
+    <button type="button" onClick={() => onAdd(classCount)} disabled={!Number.isInteger(classCount) || classCount < (pkg.custom_min_classes || 25) || classCount > (pkg.custom_max_classes || 500)} className="mt-7 inline-flex justify-center rounded-xl border border-brand-gold px-4 py-3 text-sm font-semibold text-brand-gold transition-colors hover:bg-brand-gold/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Add to cart</button>
+    <Link to={checkoutUrl} className="mt-2 inline-flex justify-center rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-gold">Buy this package now</Link>
   </article>;
 }

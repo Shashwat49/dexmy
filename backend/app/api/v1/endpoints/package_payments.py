@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models.booking import Booking, BookingStatus
 from app.models.external_class_record import ExternalClassRecord
 from app.models.package import PackagePlan, StudentPackage
+from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
 from app.models.teacher import Subject
@@ -22,6 +23,7 @@ from app.schemas.package_payment import (
 )
 from app.services import razorpay_service, stripe_service
 from app.services.invoice_pdf import render_payment_invoice
+from app.services.package_order_service import activate_package_order
 from app.services.package_payment_service import (
     activate_package_from_payment,
     get_or_create_payment,
@@ -69,6 +71,13 @@ def _response_for_payment(payment: Payment, plan, *, razorpay_order_id=None, str
         package_plan_id=plan.id,
         provider=_payment_provider(payment),
         amount=Decimal(str(payment.amount)),
+        original_amount=Decimal(str(payment.original_amount)) if payment.original_amount is not None else None,
+        discount_amount=Decimal(str(payment.discount_amount)) if payment.discount_amount is not None else None,
+        discount_percent=Decimal(str(payment.discount_percent)) if payment.discount_percent is not None else None,
+        estimated_settlement_amount_inr=Decimal(str(payment.estimated_settlement_amount_inr)) if payment.estimated_settlement_amount_inr is not None else None,
+        fx_rate_to_inr=Decimal(str(payment.fx_rate_to_inr)) if payment.fx_rate_to_inr is not None else None,
+        fx_rate_source=payment.fx_rate_source,
+        fx_rate_date=payment.fx_rate_date.isoformat() if payment.fx_rate_date else None,
         currency=payment.currency,
         razorpay_order_id=razorpay_order_id,
         razorpay_key_id=settings.RAZORPAY_KEY_ID if razorpay_order_id else None,
@@ -97,6 +106,8 @@ def package_checkout(
         provider=payload.provider,
         idempotency_key=payload.idempotency_key,
         selected_subject_id=payload.selected_subject_id,
+        class_count=payload.class_count,
+        currency=payload.currency,
     )
 
     if payment.status == PaymentStatus.paid:
@@ -121,7 +132,7 @@ def package_checkout(
     try:
         if payload.provider == "razorpay":
             amount_paise = _minor_units(payment.amount)
-            order = razorpay_service.create_order(amount_paise, "INR", receipt=str(payment.id))
+            order = razorpay_service.create_order(amount_paise, payment.currency, receipt=str(payment.id))
             payment.provider_order_id = order["id"]
             db.commit()
             return _response_for_payment(
@@ -182,9 +193,9 @@ def verify_package_razorpay(
     order = razorpay_service.fetch_order(payload.razorpay_order_id)
     provider_payment = razorpay_service.fetch_payment(payload.razorpay_payment_id)
     expected_amount = _minor_units(payment.amount)
-    if order.get("amount") != expected_amount or order.get("currency") != payment.currency:
+    if order.get("amount") != expected_amount or str(order.get("currency", "")).upper() != payment.currency.upper():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment amount or currency does not match the package")
-    if provider_payment.get("order_id") != payload.razorpay_order_id or provider_payment.get("status") != "captured" or provider_payment.get("amount") != expected_amount or provider_payment.get("currency") != payment.currency:
+    if provider_payment.get("order_id") != payload.razorpay_order_id or provider_payment.get("status") != "captured" or provider_payment.get("amount") != expected_amount or str(provider_payment.get("currency", "")).upper() != payment.currency.upper():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay has not confirmed a captured payment for this order")
 
     activate_package_from_payment(db, payment_id=payment.id, provider_payment_id=payload.razorpay_payment_id)
@@ -206,6 +217,34 @@ async def package_stripe_webhook(request: Request, db: Session = Depends(get_db)
     if event["type"] in ("payment_intent.succeeded", "payment_intent.payment_failed"):
         intent = event["data"]["object"]
         metadata = intent.get("metadata") or {}
+        if metadata.get("package_order_id"):
+            try:
+                order_uuid = uuid.UUID(metadata["package_order_id"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid package order metadata")
+            package_order = db.execute(
+                select(PackageOrder).where(PackageOrder.id == order_uuid).with_for_update()
+            ).scalar_one_or_none()
+            if package_order is None:
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Package order is not committed yet")
+            if package_order.provider != "stripe" or package_order.provider_order_id not in (None, intent["id"]):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PaymentIntent does not match the package order")
+            package_order.provider_order_id = intent["id"]
+            if event["type"] == "payment_intent.payment_failed":
+                if package_order.status == "created":
+                    package_order.status = "failed"
+                    for line in db.scalars(select(Payment).where(Payment.package_order_id == package_order.id)).all():
+                        if line.status != PaymentStatus.paid:
+                            line.status = PaymentStatus.failed
+                    db.commit()
+                return {"received": True}
+            expected_amount = _minor_units(package_order.amount)
+            if intent.get("amount") != expected_amount or intent.get("currency") != package_order.currency.lower():
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment amount or currency mismatch")
+            activate_package_order(db, order=package_order, provider_payment_id=intent["id"])
+            db.commit()
+            return {"received": True}
+
         payment = db.execute(
             select(Payment).where(Payment.provider_order_id == intent["id"]).with_for_update()
         ).scalar_one_or_none()
@@ -453,6 +492,10 @@ def get_payment_history(
             "id": str(payment.id),
             "package_name": package_name or ("Class Booking" if payment.booking_id else "Tutoring Package"),
             "amount": float(payment.amount),
+            "original_amount": float(payment.original_amount) if payment.original_amount is not None else float(payment.amount),
+            "discount_amount": float(payment.discount_amount) if payment.discount_amount is not None else 0.0,
+            "discount_percent": float(payment.discount_percent) if payment.discount_percent is not None else 0.0,
+            "package_class_count": payment.package_class_count,
             "currency": payment.currency,
             "provider": payment.provider.value if hasattr(payment.provider, "value") else str(payment.provider),
             "provider_payment_id": payment.provider_payment_id or payment.provider_order_id,

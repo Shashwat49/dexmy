@@ -21,9 +21,17 @@ const loadScript = (src, id) => new Promise((resolve) => {
 });
 
 const assertCheckoutTotal = (checkoutData, pkg) => {
-  const displayedTotal = Number(pkg.price) * Number(pkg.class_count);
-  const serverTotal = Number(checkoutData.amount);
-  if (!Number.isFinite(serverTotal) || Math.abs(serverTotal - displayedTotal) > 0.009) {
+  const original = Number(pkg.price) * Number(pkg.class_count);
+  const discountPercent = Number(pkg.discount_percent ?? 25);
+  const discount = Math.round(original * discountPercent) / 100;
+  const payable = original - discount;
+  const matches = (actual, expected) => Number.isFinite(Number(actual)) && Math.abs(Number(actual) - expected) <= 0.009;
+  if (
+    !matches(checkoutData.original_amount, original)
+    || !matches(checkoutData.discount_amount, discount)
+    || !matches(checkoutData.discount_percent, discountPercent)
+    || !matches(checkoutData.amount, payable)
+  ) {
     throw new Error("Package pricing changed since this page loaded. Refresh the page to review the current total before paying.");
   }
 };
@@ -53,6 +61,7 @@ export default function PackageCheckout() {
   const id = params.get("package");
   const selectedSubjectId = params.get("subject");
   const cartKey = params.get("cartKey");
+  const requestedClassCount = params.get("classCount");
 
   useEffect(() => {
     let cancelled = false;
@@ -60,7 +69,17 @@ export default function PackageCheckout() {
       try {
         const [packages, subjectData] = await Promise.all([getPackages(), getSubjects().catch(() => [])]);
         if (!cancelled) {
-          setPkg(packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency) || null);
+          const selectedPackage = packages.find((x) => String(x.id) === id && String(x.currency).toUpperCase() === currency);
+          if (selectedPackage) {
+            const quantity = requestedClassCount ? Number(requestedClassCount) : Number(selectedPackage.class_count);
+            const validQuantity = Number.isInteger(quantity)
+              && (selectedPackage.is_custom
+                ? quantity >= Number(selectedPackage.custom_min_classes || 25) && quantity <= Number(selectedPackage.custom_max_classes || 500)
+                : quantity === Number(selectedPackage.class_count));
+            setPkg(validQuantity ? { ...selectedPackage, class_count: quantity } : null);
+          } else {
+            setPkg(null);
+          }
           const selectedSubject = (Array.isArray(subjectData) ? subjectData : []).find((subject) => String(subject.id) === String(selectedSubjectId));
           setSelectedSubjectName(selectedSubject?.name || "");
         }
@@ -78,7 +97,7 @@ export default function PackageCheckout() {
       }
     })();
     return () => { cancelled = true; };
-  }, [id, currency, user?.role]);
+  }, [id, currency, requestedClassCount, user?.role]);
 
   useEffect(() => {
     if (!success || !cartKey) return;
@@ -86,6 +105,8 @@ export default function PackageCheckout() {
     const remainingItems = readPackageCart().map((item) => ({
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
+      class_count: item.classCount || null,
+      currency: item.currency,
     }));
     replacePackageCart(remainingItems).catch(() => {
       // The successful payment remains successful; the next cart visit can retry sync.
@@ -115,6 +136,7 @@ export default function PackageCheckout() {
       studentId,
       currency,
       selectedSubjectId,
+      classCount: pkg.class_count,
     }));
 
     assertCheckoutTotal(checkoutData, pkg);
@@ -178,6 +200,7 @@ export default function PackageCheckout() {
       studentId,
       currency,
       selectedSubjectId,
+      classCount: pkg.class_count,
     }));
 
     assertCheckoutTotal(checkoutData, pkg);
@@ -257,7 +280,7 @@ export default function PackageCheckout() {
     if (!user) {
       const subjectQuery = selectedSubjectId ? `&subject=${encodeURIComponent(selectedSubjectId)}` : "";
       const cartKeyQuery = cartKey ? `&cartKey=${encodeURIComponent(cartKey)}` : "";
-      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}${subjectQuery}${cartKeyQuery}`)}`);
+      navigate(`/login?next=${encodeURIComponent(`/checkout/package?package=${pkg.id}&currency=${currency}&classCount=${pkg.class_count}${subjectQuery}${cartKeyQuery}`)}`);
       return;
     }
     const studentId = resolveStudentId();
@@ -322,7 +345,11 @@ export default function PackageCheckout() {
     );
   }
 
-  const total = Number(pkg.price) * Number(pkg.class_count);
+  const originalTotal = Number(pkg.price) * Number(pkg.class_count);
+  const discountPercent = Number(pkg.discount_percent ?? 25);
+  const discountAmount = Math.round(originalTotal * discountPercent) / 100;
+  const total = originalTotal - discountAmount;
+  const symbol = ({ INR: "₹", USD: "$", GBP: "£", EUR: "€" })[currency] || currency;
   const isParent = user?.role === "parent";
   const isStripe = currency === "USD";
 
@@ -353,10 +380,12 @@ export default function PackageCheckout() {
         <div className="mt-7 rounded-2xl border border-chalk-faint bg-panel p-6">
           <div className="flex justify-between gap-5">
             <div><h2 className="font-semibold">{pkg.name}</h2><p className="mt-1 text-sm text-chalk-muted">{pkg.class_count} classes</p></div>
-            <div className="text-right"><p className="text-xl font-semibold">{currency === "INR" ? "₹" : "$"}{total.toFixed(2)}</p><p className="mt-1 text-xs text-chalk-muted">{currency === "INR" ? "₹" : "$"}{Number(pkg.price).toFixed(2)} per class</p></div>
+            <div className="text-right"><p className="text-sm text-chalk-muted line-through">{symbol}{originalTotal.toFixed(2)}</p><p className="text-xl font-semibold">{symbol}{total.toFixed(2)}</p><p className="mt-1 text-xs text-chalk-muted">{symbol}{(Number(pkg.price) * (1 - discountPercent / 100)).toFixed(2)} per class after discount</p></div>
           </div>
           <div className="my-6 border-t border-chalk-faint" />
-          <div className="flex justify-between"><span className="text-chalk-muted">Package total</span><strong>{currency === "INR" ? "₹" : "$"}{total.toFixed(2)}</strong></div>
+          <div className="flex justify-between"><span className="text-chalk-muted">Original package price</span><strong>{symbol}{originalTotal.toFixed(2)}</strong></div>
+          <div className="mt-2 flex justify-between text-brand-gold"><span>{discountPercent}% package discount</span><strong>−{symbol}{discountAmount.toFixed(2)}</strong></div>
+          <div className="mt-3 flex justify-between border-t border-chalk-faint pt-3"><span className="font-semibold">Total payable</span><strong className="text-lg">{symbol}{total.toFixed(2)}</strong></div>
 
           <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm leading-6 text-chalk-muted" role="note">
             <p className="font-semibold text-chalk">No refunds applicable</p>
