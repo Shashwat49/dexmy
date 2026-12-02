@@ -26,4 +26,9 @@ CREATE TABLE IF NOT EXISTS public.package_cart_items (
 CREATE INDEX IF NOT EXISTS ix_package_cart_items_cart_id
     ON public.package_cart_items(cart_id);
 
+-- These tables are accessed only through the authenticated FastAPI backend.
+-- Keep them inaccessible through the Supabase Data API by default.
+ALTER TABLE public.package_carts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.package_cart_items ENABLE ROW LEVEL SECURITY;
+
 COMMIT;
