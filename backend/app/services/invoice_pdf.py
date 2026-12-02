@@ -14,14 +14,20 @@ GOLD = colors.HexColor("#D8A83E")
 MUTED = colors.HexColor("#66756D")
 
 
+def invoice_number_for_payment(payment) -> str:
+    """Return the stable, human-readable invoice reference for a payment."""
+    created_at = payment.created_at
+    invoice_year = created_at.year if isinstance(created_at, datetime) else "NA"
+    payment_reference = str(payment.id).replace("-", "").upper()
+    return f"DEX-{invoice_year}-{payment_reference}"
+
+
 def render_payment_invoice(payment, *, payer_name: str, student_name: str | None) -> bytes:
     """Render an invoice from persisted payment fields without recomputing totals or taxes."""
     output = BytesIO()
     page_width, page_height = A4
     pdf = canvas.Canvas(output, pagesize=A4, pageCompression=1)
-    created_at = payment.created_at
-    invoice_year = created_at.year if isinstance(created_at, datetime) else "NA"
-    invoice_number = f"DEX-{invoice_year}-{str(payment.id).replace(chr(45), '').upper()}"
+    invoice_number = invoice_number_for_payment(payment)
     pdf.setTitle(f"Dexmy invoice {invoice_number}")
     pdf.setAuthor("Dexmy")
 
@@ -62,7 +68,7 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
     pdf.drawString(page_width / 2, top - 65, "PAYMENT METHOD")
     pdf.setFillColor(GREEN)
     pdf.setFont("Helvetica", 10)
-    pdf.drawString(margin, top - 44, str(payment.id))
+    pdf.drawString(margin, top - 44, invoice_number)
     created_at = payment.created_at
     issued = created_at.isoformat(timespec="seconds") if isinstance(created_at, datetime) else str(created_at or "Not recorded")
     pdf.drawString(margin, top - 80, issued)
