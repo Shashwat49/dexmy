@@ -239,3 +239,65 @@ def test_fixed_package_rejects_custom_quantity(db_session, seed_data):
             class_count=40,
         )
     assert error.value.status_code == 400
+
+
+
+def test_gbp_checkout_uses_dated_fx_and_records_inr_estimate(db_session, seed_data, monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+
+    def fake_fx(base, quote):
+        rates = {
+            ("USD", "GBP"): Decimal("0.80"),
+            ("GBP", "INR"): Decimal("110.00"),
+        }
+        return rates[(base, quote)], date(2026, 12, 2)
+
+    monkeypatch.setattr("app.services.package_pricing_service.get_fx_rate", fake_fx)
+
+    student = seed_data["student"]
+    plan = PackagePlan(
+        name="USD base package",
+        class_count=25,
+        price=Decimal("20.00"),
+        currency="USD",
+        is_active=True,
+    )
+    db_session.add(plan)
+    db_session.flush()
+
+    payment = get_or_create_payment(
+        db_session,
+        payer_id=student.id,
+        student_id=student.id,
+        package_plan=plan,
+        provider="razorpay",
+        idempotency_key=uuid.uuid4(),
+        currency="GBP",
+    )
+
+    assert payment.currency == "GBP"
+    assert payment.original_amount == Decimal("400.00")
+    assert payment.discount_amount == Decimal("100.00")
+    assert payment.amount == Decimal("300.00")
+    assert payment.estimated_settlement_amount_inr == Decimal("33000.00")
+    assert payment.fx_rate_to_inr == Decimal("110.00000000")
+    assert payment.pricing_snapshot["fx_rate"] == "0.8"
+    assert payment.pricing_snapshot["fx_source"] == "Frankfurter daily reference rates"
+
+
+def test_international_currency_is_rejected_until_merchant_flag_is_enabled(monkeypatch):
+    from app.services.package_pricing_service import calculate_package_pricing
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", False)
+    plan = PackagePlan(
+        name="USD base package",
+        class_count=25,
+        price=Decimal("20.00"),
+        currency="USD",
+        is_active=True,
+    )
+
+    with pytest.raises(ValueError, match="not enabled"):
+        calculate_package_pricing(plan, currency="GBP")
