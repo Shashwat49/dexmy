@@ -212,6 +212,7 @@ export default function PackageOrderCheckout() {
         <h1 className="mt-4 text-3xl font-semibold">One payment for your packages</h1>
         <p className="mt-2 text-sm text-chalk-muted">All selected packages will be activated together after the payment is verified.</p>
         {error && <div role="alert" className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
+        {order && !success && <button type="button" onClick={() => verifyOrderStatus(order.order_id, 4)} disabled={processing} className="mt-3 text-sm font-semibold text-brand-gold underline disabled:opacity-50">Recheck payment and package activation status</button>}
         {user?.role === "parent" && <label className="mt-6 block text-sm font-semibold">Purchase for
           <select value={studentId} onChange={(e) => setStudentId(e.target.value)} disabled={processing || stripeReady} className="mt-2 w-full rounded-xl border border-chalk-faint bg-panel px-3 py-3">
             <option value="">Select a linked child</option>{children.map((child) => <option key={child.id} value={child.id}>{child.full_name} — {child.email}</option>)}
