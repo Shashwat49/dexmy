@@ -201,6 +201,7 @@ export default function PackageOrderCheckout() {
   };
 
   if (loading) return <Page><p>Loading your cart…</p></Page>;
+  if (!cart.length || !currency) return <Page><div className="mx-auto max-w-xl text-center"><h1 className="text-2xl font-semibold">Your cart is empty</h1><Link to="/packages" className="mt-5 inline-flex rounded-xl bg-brand-red px-5 py-3 font-semibold">Browse packages</Link></div></Page>;
   if (success) return <Page><div className="mx-auto mt-20 max-w-xl text-center"><h1 className="text-3xl font-semibold">Payment successful!</h1><p className="mt-4 text-chalk-muted">All packages in this order have been activated. One consolidated invoice will be sent to your email.</p><Link to="/dashboard" className="mt-7 inline-flex rounded-xl bg-brand-red px-6 py-3 font-semibold">Go to dashboard</Link></div></Page>;
 
   return (
