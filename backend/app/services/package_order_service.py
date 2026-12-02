@@ -14,6 +14,7 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.user import User
 from app.services import razorpay_service, stripe_service
 from app.services.package_payment_service import activate_package_from_payment, get_package_plan, validate_package_selection
+from app.services.package_pricing_service import resolve_package_class_count
 from app.services.package_pricing_service import calculate_package_pricing
 
 
@@ -37,6 +38,41 @@ def create_package_order(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay package orders require INR, GBP or EUR")
     if currency in {"GBP", "EUR"} and not settings.RAZORPAY_INTERNATIONAL_ENABLED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="International Razorpay payments are not enabled on this merchant account")
+
+    # Reuse a previously priced order before consulting live FX. A retry after
+    # checkout creation must not fail merely because the FX service is offline.
+    existing_order = db.execute(
+        select(PackageOrder).where(PackageOrder.idempotency_key == idempotency_key).with_for_update()
+    ).scalar_one_or_none()
+    if existing_order is not None and existing_order.provider_order_id:
+        requested_signature = []
+        for entry in items:
+            plan = get_package_plan(db, entry.package_plan_id)
+            validate_package_selection(db, plan, currency=currency, subject_id=entry.selected_subject_id)
+            try:
+                quantity = resolve_package_class_count(plan, entry.class_count)
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+            requested_signature.append((str(plan.id), entry.selected_subject_id, quantity))
+        stored_signature = sorted(
+            (item.get("package_plan_id"), item.get("selected_subject_id"), item.get("class_count"))
+            for item in (existing_order.pricing_snapshot or {}).get("items", [])
+        )
+        if (
+            existing_order.payer_id != payer.id
+            or existing_order.student_id != student_id
+            or existing_order.currency != currency
+            or existing_order.provider != provider
+            or stored_signature != sorted(requested_signature)
+        ):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This cart checkout key is already associated with a different order")
+        if existing_order.status != "created":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This cart order can no longer be checked out")
+        existing_payments = db.scalars(
+            select(Payment).where(Payment.package_order_id == existing_order.id).order_by(Payment.is_order_primary.desc(), Payment.created_at.asc())
+        ).all()
+        client_secret = stripe_service.retrieve_payment_intent(existing_order.provider_order_id).client_secret if provider == "stripe" else None
+        return {"order": existing_order, "payments": existing_payments, "stripe_client_secret": client_secret}
 
     seen: set[tuple[uuid.UUID, int]] = set()
     priced_items = []
