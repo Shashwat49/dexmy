@@ -1,5 +1,8 @@
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
+
+import requests
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -16,7 +19,12 @@ from app.services.package_pricing_service import calculate_package_pricing
 
 def validate_package_selection(db: Session, package_plan: PackagePlan, *, currency: str | None, subject_id: int | None) -> None:
     if currency is not None and currency != package_plan.currency:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected currency does not match the package currency")
+        if not (
+            package_plan.currency == "USD"
+            and currency in {"GBP", "EUR"}
+            and settings.RAZORPAY_INTERNATIONAL_ENABLED
+        ):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected currency does not match the package currency or is not enabled")
     if subject_id is None:
         return
     if db.get(Subject, subject_id) is None:
@@ -44,22 +52,38 @@ def get_or_create_payment(
     idempotency_key: uuid.UUID,
     selected_subject_id: int | None = None,
     class_count: int | None = None,
+    currency: str | None = None,
 ) -> Payment:
     try:
-        pricing = calculate_package_pricing(package_plan, class_count)
+        pricing = calculate_package_pricing(package_plan, class_count, currency=currency)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        message = str(exc)
+        error_status = status.HTTP_503_SERVICE_UNAVAILABLE if "FX" in message or "reference" in message.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=error_status, detail=message) from exc
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Live FX rates are temporarily unavailable. Please retry shortly.") from exc
 
-    if provider == "razorpay" and package_plan.currency != "INR":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay package checkout requires an INR package")
-    if provider == "stripe" and package_plan.currency != "USD":
+    selected_currency = pricing["currency"]
+    if provider == "razorpay" and selected_currency not in {"INR", "GBP", "EUR"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay package checkout is not configured for this currency")
+    if provider == "razorpay" and selected_currency in {"GBP", "EUR"} and not settings.RAZORPAY_INTERNATIONAL_ENABLED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="International Razorpay payments are not enabled on this merchant account")
+    if provider == "stripe" and selected_currency != "USD":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Stripe package checkout requires a USD package")
 
     snapshot = {
         "version": pricing["pricing_version"],
         "currency": pricing["currency"],
+        "base_currency": pricing["base_currency"],
         "class_count": pricing["class_count"],
+        "base_unit_price": str(pricing["base_unit_price"]),
         "unit_price": str(pricing["unit_price"]),
+        "fx_rate": str(pricing["fx_rate"]),
+        "fx_date": pricing["fx_date"].isoformat() if pricing["fx_date"] else None,
+        "fx_rate_to_inr": str(pricing["fx_rate_to_inr"]),
+        "fx_rate_to_inr_date": pricing["fx_rate_to_inr_date"].isoformat() if pricing["fx_rate_to_inr_date"] else None,
+        "fx_source": pricing["fx_source"],
+        "estimated_settlement_amount_inr": str(pricing["estimated_settlement_amount_inr"]),
         "original_amount": str(pricing["original_amount"]),
         "discount_percent": str(pricing["discount_percent"]),
         "discount_amount": str(pricing["discount_amount"]),
@@ -83,6 +107,7 @@ def get_or_create_payment(
             and existing.original_amount == pricing["original_amount"]
             and existing.discount_amount == pricing["discount_amount"]
             and existing.discount_percent == pricing["discount_percent"]
+            and existing.pricing_snapshot == snapshot
         )
         if not same_quote:
             if existing.provider_order_id:
@@ -95,6 +120,11 @@ def get_or_create_payment(
             existing.discount_percent = pricing["discount_percent"]
             existing.package_class_count = pricing["class_count"]
             existing.pricing_snapshot = snapshot
+            existing.estimated_settlement_amount_inr = pricing["estimated_settlement_amount_inr"]
+            existing.settlement_currency = "INR"
+            existing.fx_rate_to_inr = pricing["fx_rate_to_inr"]
+            existing.fx_rate_source = pricing["fx_source"]
+            existing.fx_rate_date = datetime.combine(pricing["fx_rate_to_inr_date"], datetime.min.time(), tzinfo=timezone.utc) if pricing["fx_rate_to_inr_date"] else None
             db.flush()
         return existing
 
@@ -109,6 +139,11 @@ def get_or_create_payment(
         discount_amount=pricing["discount_amount"],
         discount_percent=pricing["discount_percent"],
         pricing_snapshot=snapshot,
+        estimated_settlement_amount_inr=pricing["estimated_settlement_amount_inr"],
+        settlement_currency="INR",
+        fx_rate_to_inr=pricing["fx_rate_to_inr"],
+        fx_rate_source=pricing["fx_source"],
+        fx_rate_date=datetime.combine(pricing["fx_rate_to_inr_date"], datetime.min.time(), tzinfo=timezone.utc) if pricing["fx_rate_to_inr_date"] else None,
         package_class_count=pricing["class_count"],
         selected_subject_id=selected_subject_id,
         currency=package_plan.currency,
