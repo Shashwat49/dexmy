@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { getPackages } from "../api/packages";
 import { getSubjects } from "../api/subjects";
 import { addPackageToCart, readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";
-import { mergePackageCart } from "../api/packageCart";
+import { mergePackageCart, replacePackageCart } from "../api/packageCart";
 
 const formatMoney = (value, currency) => new Intl.NumberFormat(undefined, {
   style: "currency", currency, maximumFractionDigits: 2,
@@ -20,22 +20,22 @@ export default function PackageCart() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [accountCartReady, setAccountCartReady] = useState(false);
   const lastSyncedCartRef = useRef("");
 
   useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
 
-  // Merge the device cart with the signed-in account cart. The server revalidates
-  // every package/subject pair and is authoritative across devices.
+  // First merge guest/device selections with the account cart after login.
   useEffect(() => {
+    lastSyncedCartRef.current = "";
+    setAccountCartReady(false);
     if (!user || !["student", "parent"].includes(user.role)) return;
-    const items = cart.map((item) => ({
+    let active = true;
+    const localItems = readPackageCart().map((item) => ({
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
     }));
-    const syncKey = JSON.stringify(items);
-    if (lastSyncedCartRef.current === syncKey) return;
-    let active = true;
-    mergePackageCart(items)
+    mergePackageCart(localItems)
       .then((serverCart) => {
         if (!active) return;
         for (const item of serverCart.items || []) {
@@ -45,18 +45,36 @@ export default function PackageCart() {
             currency: item.currency,
           });
         }
-        lastSyncedCartRef.current = JSON.stringify(readPackageCart().map((item) => ({
-          package_plan_id: item.packageId,
-          selected_subject_id: Number(item.subjectId),
-        })));
+        if (active) {
+          setCart(readPackageCart());
+          setAccountCartReady(true);
+        }
       })
       .catch((err) => {
         if (!active) return;
-        lastSyncedCartRef.current = "";
         setNotice(err?.response?.data?.detail || "Your device cart could not be synced to your account. Your local cart is still available.");
       });
     return () => { active = false; };
-  }, [cart, user?.id, user?.role]);
+  }, [user?.id, user?.role]);
+
+  // Thereafter, mirror additions, edits, and removals to the account cart.
+  useEffect(() => {
+    if (!accountCartReady || !user || !["student", "parent"].includes(user.role)) return;
+    const items = cart.map((item) => ({
+      package_plan_id: item.packageId,
+      selected_subject_id: Number(item.subjectId),
+    }));
+    const syncKey = JSON.stringify(items);
+    if (lastSyncedCartRef.current === syncKey) return;
+    let active = true;
+    lastSyncedCartRef.current = syncKey;
+    replacePackageCart(items).catch((err) => {
+      if (!active) return;
+      lastSyncedCartRef.current = "";
+      setNotice(err?.response?.data?.detail || "Your account cart could not be updated. Your local cart is still available.");
+    });
+    return () => { active = false; };
+  }, [cart, accountCartReady, user?.id, user?.role]);
 
   useEffect(() => {
     let active = true;
