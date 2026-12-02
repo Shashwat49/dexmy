@@ -11,6 +11,7 @@ class PackageCheckoutRequest(BaseModel):
     student_id: uuid.UUID | None = None
     currency: str | None = Field(default=None, pattern="^(INR|USD)$")
     selected_subject_id: int | None = Field(default=None, ge=1)
+    class_count: int | None = Field(default=None, ge=25, le=500)
 
 
 class PackageCheckoutResponse(BaseModel):
@@ -18,6 +19,9 @@ class PackageCheckoutResponse(BaseModel):
     package_plan_id: uuid.UUID
     provider: str
     amount: Decimal
+    original_amount: Decimal | None = None
+    discount_amount: Decimal | None = None
+    discount_percent: Decimal | None = None
     currency: str
     razorpay_order_id: str | None = None
     razorpay_key_id: str | None = None
