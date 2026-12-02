@@ -22,7 +22,7 @@ def _get_fx_rate(base: str, quote: str, cache_date: date) -> tuple[Decimal, date
         return Decimal("1"), date.today()
 
     response = requests.get(
-        f"{settings.FX_API_BASE_URL.rstrip('/')}/rate/{base.lower()}/{quote.lower()}",
+        f"{settings.FX_API_BASE_URL.rstrip('/')}/rate/{base}/{quote}",
         timeout=5,
     )
     response.raise_for_status()
