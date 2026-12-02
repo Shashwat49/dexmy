@@ -23,7 +23,7 @@ export default function AdminFinance() {
   const rows = data ? [
     ["INR payments received", money(data.total_paid)],
     ["INR refunds recorded", money(data.total_refunded)],
-    ["Estimated INR settlement", money(data.estimated_settlement_inr)],
+    ["Indicative INR conversion", money(data.estimated_settlement_inr)],
     ["Actual INR settlement", money(data.actual_settlement_inr)],
     ["Paid payments", data.paid_payments],
     ["Failed payments", data.failed_payments],
