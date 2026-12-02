@@ -105,6 +105,7 @@ export default function PackageCheckout() {
     const remainingItems = readPackageCart().map((item) => ({
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
+      class_count: item.classCount || null,
     }));
     replacePackageCart(remainingItems).catch(() => {
       // The successful payment remains successful; the next cart visit can retry sync.
