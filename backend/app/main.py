@@ -36,11 +36,11 @@ async def _purchase_email_loop():
 async def lifespan(app: FastAPI):
     reminder_task = None
     purchase_email_task = None
-    if settings.CLASS_REMINDERS_ENABLED and (settings.SMTP_PASSWORD or settings.RESEND_API_KEY):
+    if settings.CLASS_REMINDERS_ENABLED and settings.SMTP_PASSWORD:
         reminder_task = asyncio.create_task(_class_reminder_loop())
         logger.info("Automatic class reminders enabled (checks every %s seconds)", settings.CLASS_REMINDER_INTERVAL_SECONDS)
     else:
-        logger.info("Automatic class reminders are disabled until an email provider and feature flag are configured")
+        logger.info("Automatic class reminders are disabled until SMTP credentials and the feature flag are configured")
     if settings.PURCHASE_EMAILS_ENABLED:
         purchase_email_task = asyncio.create_task(_purchase_email_loop())
         logger.info("Purchase email outbox enabled (checks every %s seconds)", settings.PURCHASE_EMAIL_INTERVAL_SECONDS)
