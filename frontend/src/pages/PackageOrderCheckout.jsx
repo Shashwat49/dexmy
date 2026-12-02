@@ -29,6 +29,7 @@ export default function PackageOrderCheckout() {
   const stripeMountRef = useRef(null);
   const stripeRef = useRef(null);
   const elementsRef = useRef(null);
+  const idempotencyKeyRef = useRef(null);
   const [cart, setCart] = useState(readPackageCart);
   const [packages, setPackages] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -128,7 +129,7 @@ export default function PackageOrderCheckout() {
         })),
         currency,
         provider,
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: idempotencyKeyRef.current || (idempotencyKeyRef.current = crypto.randomUUID()),
         student_id: user.role === "parent" ? resolvedStudent : undefined,
       });
       setOrder(checkout);
