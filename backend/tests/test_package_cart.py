@@ -194,3 +194,48 @@ def test_custom_quantity_is_persisted_and_validated_in_account_cart(client, db_s
     restored = client.get("/api/v1/cart", headers=headers)
     assert restored.status_code == 200
     assert restored.json()["items"][0]["class_count"] == 75
+
+
+
+def test_international_currency_is_preserved_in_account_cart(client, db_session, auth_headers, monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+    user = _user(db_session)
+    math = Subject(name="International Math")
+    db_session.add(math)
+    db_session.flush()
+    plan = PackagePlan(
+        name="USD Base Package",
+        class_count=25,
+        price=Decimal("20.00"),
+        currency="USD",
+        is_active=True,
+        subjects=[math],
+    )
+    db_session.add(plan)
+    db_session.commit()
+    headers = auth_headers(str(user.id), "student")
+
+    response = client.put(
+        "/api/v1/cart/merge",
+        headers=headers,
+        json={"items": [{
+            "package_plan_id": str(plan.id),
+            "selected_subject_id": math.id,
+            "currency": "GBP",
+        }]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["currency"] == "GBP"
+    assert response.json()["items"][0]["currency"] == "GBP"
+
+    replaced = client.put(
+        "/api/v1/cart",
+        headers=headers,
+        json={"items": [{
+            "package_plan_id": str(plan.id),
+            "selected_subject_id": math.id,
+            "currency": "EUR",
+        }]},
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["currency"] == "EUR"
