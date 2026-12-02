@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.package import PackageCart, PackageCartItem, PackagePlan
@@ -43,7 +44,7 @@ def _cart_payload(cart: PackageCart | None) -> dict:
                 "subject_id": item.selected_subject_id,
                 "currency": cart.currency,
                 "package_name": item.package_plan.name,
-                "class_count": item.class_count_override or item.package_plan.class_count,
+                "class_count": item.class_count_override or (settings.PACKAGE_CUSTOM_MIN_CLASSES if item.package_plan.is_custom else item.package_plan.class_count),
                 "is_custom": item.package_plan.is_custom,
                 "price": str(item.package_plan.price),
                 "added_at": item.added_at.isoformat() if item.added_at else None,
