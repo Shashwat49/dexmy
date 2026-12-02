@@ -103,11 +103,22 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
         pdf.drawString(margin + 12, row_top - 69, f"Purchased class count: {payment.package_class_count}")
 
     amount = f"{payment.currency} {payment.amount}"
-    pdf.setFillColor(GREEN)
-    pdf.setFont("Helvetica-Bold", 12)
-    pdf.drawRightString(page_width - margin - 12, row_top - 53, amount)
+    original_amount = payment.original_amount if getattr(payment, "original_amount", None) is not None else payment.amount
+    discount_amount = payment.discount_amount if getattr(payment, "discount_amount", None) is not None else 0
+    discount_percent = payment.discount_percent if getattr(payment, "discount_percent", None) is not None else 0
+    original_text = f"{payment.currency} {original_amount}"
+    discount_text = f"- {payment.currency} {discount_amount}"
 
-    total_y = row_top - 116
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    pdf.drawString(margin + 12, row_top - 88, "Original package price")
+    pdf.drawRightString(page_width - margin - 12, row_top - 88, original_text)
+    if float(discount_amount or 0) > 0:
+        pdf.setFillColor(RED)
+        pdf.drawString(margin + 12, row_top - 105, f"Package discount ({discount_percent}%)")
+        pdf.drawRightString(page_width - margin - 12, row_top - 105, discount_text)
+
+    total_y = row_top - 145
     pdf.setStrokeColor(colors.HexColor("#DCE3DE"))
     pdf.setLineWidth(0.8)
     pdf.line(page_width - margin - 205, total_y + 20, page_width - margin, total_y + 20)
