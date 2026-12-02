@@ -74,3 +74,15 @@ def test_purchase_email_worker_is_disabled_by_default(monkeypatch):
 
     monkeypatch.setattr(settings, "PURCHASE_EMAILS_ENABLED", False)
     assert process_due_purchase_emails() == 0
+
+
+def test_purchase_email_migration_is_additive_and_rls_protected():
+    from pathlib import Path
+
+    migration = Path(__file__).parents[1] / "sql_migrations" / "010_purchase_email_outbox.sql"
+    source = migration.read_text(encoding="utf-8").lower()
+    assert "create table if not exists public.purchase_email_deliveries" in source
+    assert "unique references public.payments(id) on delete restrict" in source
+    assert "enable row level security" in source
+    assert "drop table" not in source
+    assert "delete from public.payments" not in source
