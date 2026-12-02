@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SEO from "../components/SEO";
 import { getPackages } from "../api/packages";
-import { getSubjects } from "../api/subjects";
+import { getAcademicPrograms } from "../api/academicPrograms";
 import { getPackagesForSelection } from "../utils/packageSelection";
 import { addPackageToCart, readPackageCart, subscribePackageCart } from "../utils/packageCart";
 
 
 export default function Packages() {
   const [packages, setPackages] = useState([]);
-  const [subjects, setSubjects] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [selectedProgramId, setSelectedProgramId] = useState(() => new URLSearchParams(window.location.search).get("program") || "");
   const [selectedSubjectId, setSelectedSubjectId] = useState(() => new URLSearchParams(window.location.search).get("subject") || "");
   const [currency, setCurrency] = useState(() => {
     const requestedCurrency = new URLSearchParams(window.location.search).get("currency");
@@ -27,18 +28,27 @@ export default function Packages() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getSubjects(), getPackages()])
-      .then(([subjectData, packageData]) => {
+    Promise.all([getAcademicPrograms(), getPackages()])
+      .then(([programData, packageData]) => {
         if (!mounted) return;
-        setSubjects(Array.isArray(subjectData) ? subjectData : []);
+        const availablePrograms = Array.isArray(programData) ? programData : [];
+        setPrograms(availablePrograms);
         setPackages(Array.isArray(packageData) ? packageData : []);
+        if (selectedSubjectId && !selectedProgramId) {
+          const matchingProgram = availablePrograms.find((program) => program.subjects?.some((subject) => String(subject.id) === String(selectedSubjectId)));
+          if (matchingProgram) setSelectedProgramId(String(matchingProgram.id));
+        }
       })
       .catch(() => { if (mounted) setError("Unable to load subjects or verify current package pricing. Please refresh to try again."); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, []);
 
-  const selectedSubject = subjects.find((subject) => String(subject.id) === selectedSubjectId);
+  const selectedProgram = programs.find((program) => String(program.id) === selectedProgramId);
+  const availableSubjects = selectedProgram?.subjects || [];
+  const selectedSubject = availableSubjects.find((subject) => String(subject.id) === selectedSubjectId);
+  const boardPrograms = programs.filter((program) => program.program_type === "board");
+  const examPrograms = programs.filter((program) => program.program_type === "exam");
   const visible = useMemo(
     () => getPackagesForSelection(packages, selectedSubjectId, currency),
     [packages, selectedSubjectId, currency],
@@ -62,8 +72,8 @@ export default function Packages() {
       <main className="mx-auto max-w-6xl px-5 py-10 sm:px-6 sm:py-14">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-semibold uppercase tracking-widest text-brand-red">Explore Packages</p>
-          <h1 className="mt-3 text-3xl font-semibold sm:text-5xl">Choose your learning package</h1>
-          <p className="mt-4 text-chalk-muted">Start with a subject, then choose the currency you want to pay in.</p>
+          <h1 className="mt-3 text-3xl font-semibold sm:text-5xl">Choose your learning journey</h1>
+          <p className="mt-4 text-chalk-muted">Choose your board or examination, select a subject, then choose your payment currency.</p>
         </div>
 
         {freeClassLimitReached && <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-6 py-5 text-center"><p className="font-semibold text-brand-gold">You’ve exhausted your 2 free classes.</p><p className="mt-1 text-sm leading-6 text-chalk-muted">Choose a package below to continue booking classes.</p></div>}
@@ -71,24 +81,56 @@ export default function Packages() {
         {cartMessage && <div role="status" className="mx-auto mt-5 max-w-3xl rounded-xl border border-brand-gold/30 bg-brand-gold/10 px-4 py-3 text-center text-sm text-brand-gold">{cartMessage}</div>}
         {error && <div role="alert" className="mx-auto mt-8 max-w-3xl rounded-xl border border-red-400/30 bg-red-500/10 px-5 py-4 text-center text-sm text-red-300">{error}</div>}
 
-        <section aria-labelledby="subject-heading" className="mt-10">
+        <section aria-labelledby="program-heading" className="mt-10">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="subject-heading" className="text-lg font-semibold"><span className="mr-2 text-brand-gold">1</span>Choose a subject or course</h2>
-            {selectedSubject && <button type="button" onClick={() => { setSelectedSubjectId(""); setCurrency(""); }} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit subject</button>}
+            <h2 id="program-heading" className="text-lg font-semibold"><span className="mr-2 text-brand-gold">1</span>Choose your board or examination</h2>
+            {selectedProgram && <button type="button" onClick={() => { setSelectedProgramId(""); setSelectedSubjectId(""); setCurrency(""); }} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit selection</button>}
           </div>
-          {loading ? <p className="rounded-xl border border-chalk-faint bg-panel p-5 text-sm text-chalk-muted" role="status">Loading subjects and packages…</p>
-            : subjects.length === 0 ? <p className="rounded-xl border border-chalk-faint bg-panel p-5 text-sm text-chalk-muted">No subjects are currently available. Please check back later.</p>
-              : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{subjects.map((subject) => {
-                const selected = selectedSubjectId === String(subject.id);
-                return <button key={subject.id} type="button" aria-pressed={selected} onClick={() => { setSelectedSubjectId(String(subject.id)); setCurrency(""); }} className={`min-h-20 rounded-xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${selected ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}>
-                  <span className="font-semibold">{subject.name}</span>{subject.description && <span className="mt-2 block text-sm leading-5 text-chalk-muted">{subject.description}</span>}
-                </button>;
-              })}</div>}
+          {loading ? <p className="rounded-xl border border-chalk-faint bg-panel p-5 text-sm text-chalk-muted" role="status">Loading boards, examinations and packages…</p>
+            : programs.length === 0 ? <p className="rounded-xl border border-chalk-faint bg-panel p-5 text-sm text-chalk-muted">No academic programmes are currently available.</p>
+              : <>
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-chalk-muted">School boards and curricula</h3>
+                <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {boardPrograms.map((program) => {
+                    const selected = selectedProgramId === String(program.id);
+                    const unavailable = !program.subjects?.length;
+                    return <button key={program.id} type="button" disabled={unavailable} aria-pressed={selected} onClick={() => { setSelectedProgramId(String(program.id)); setSelectedSubjectId(""); setCurrency(""); }} className={`min-h-20 rounded-xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}>
+                      <span className="block font-semibold">{program.name}</span>
+                      <span className="mt-1 block text-xs text-chalk-muted">{unavailable ? "Subject mapping pending" : `${program.subjects.length} available subject(s)`}</span>
+                    </button>;
+                  })}
+                </div>
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-chalk-muted">Standardized and university entrance examinations</h3>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {examPrograms.map((program) => {
+                    const selected = selectedProgramId === String(program.id);
+                    const unavailable = !program.subjects?.length;
+                    return <button key={program.id} type="button" disabled={unavailable} aria-pressed={selected} onClick={() => { setSelectedProgramId(String(program.id)); setSelectedSubjectId(""); setCurrency(""); }} className={`min-h-20 rounded-xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}>
+                      <span className="block font-semibold">{program.name}</span>
+                      <span className="mt-1 block text-xs text-chalk-muted">{unavailable ? "Subject mapping pending" : `${program.subjects.length} available subject(s)`}</span>
+                    </button>;
+                  })}
+                </div>
+              </>}
         </section>
 
+        {selectedProgram && <section aria-labelledby="subject-heading" className="mt-10">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="subject-heading" className="text-lg font-semibold"><span className="mr-2 text-brand-gold">2</span>Choose a subject for {selectedProgram.name}</h2>
+            {selectedSubject && <button type="button" onClick={() => { setSelectedSubjectId(""); setCurrency(""); }} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit subject</button>}
+          </div>
+          {availableSubjects.length === 0 ? <p className="rounded-xl border border-chalk-faint bg-panel p-5 text-sm text-chalk-muted">Subjects for this programme have not been configured yet.</p>
+            : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{availableSubjects.map((subject) => {
+              const selected = selectedSubjectId === String(subject.id);
+              return <button key={subject.id} type="button" aria-pressed={selected} onClick={() => { setSelectedSubjectId(String(subject.id)); setCurrency(""); }} className={`min-h-20 rounded-xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${selected ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}>
+                <span className="font-semibold">{subject.name}</span>
+                {subject.description && <span className="mt-2 block text-sm leading-5 text-chalk-muted">{subject.description}</span>}
+              </button>;
+            })}</div>}
+        </section>}
         {selectedSubject && <section aria-labelledby="currency-heading" className="mt-10">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="currency-heading" className="text-lg font-semibold"><span className="mr-2 text-brand-gold">2</span>Choose currency</h2>
+            <h2 id="currency-heading" className="text-lg font-semibold"><span className="mr-2 text-brand-gold">3</span>Choose currency</h2>
             <button type="button" onClick={() => setCurrency("")} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit currency</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -97,7 +139,7 @@ export default function Packages() {
         </section>}
 
         {selectedSubject && currency && <section aria-labelledby="plans-heading" className="mt-10">
-          <div className="mb-5"><p className="text-sm text-chalk-muted">{selectedSubject.name} · {currency}</p><h2 id="plans-heading" className="mt-1 text-2xl font-semibold">Available packages</h2></div>
+          <div className="mb-5"><p className="text-sm text-chalk-muted">{selectedProgram?.name} · {selectedSubject.name} · {currency}</p><h2 id="plans-heading" className="mt-1 text-2xl font-semibold">4. Available packages</h2></div>
           {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={() => {
             const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency });
             setCart(result.cart);

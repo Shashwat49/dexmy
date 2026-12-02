@@ -83,4 +83,5 @@ jobs:
             tests/test_admin_finance_invoice.py \
             tests/test_package_cart.py \
             tests/test_purchase_email_outbox.py \
-            tests/test_admin_purchase_email_resend.py
+            tests/test_admin_purchase_email_resend.py \
+            tests/test_academic_program_catalogue.py
