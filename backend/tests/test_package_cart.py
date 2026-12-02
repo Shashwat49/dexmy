@@ -176,6 +176,14 @@ def test_custom_quantity_is_persisted_and_validated_in_account_cart(client, db_s
     assert response.json()["items"][0]["class_count"] == 60
     assert response.json()["items"][0]["is_custom"] is True
 
+    updated = client.put(
+        "/api/v1/cart",
+        headers=headers,
+        json={"items": [{"package_plan_id": str(plan.id), "selected_subject_id": math.id, "class_count": 75}]},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["items"][0]["class_count"] == 75
+
     invalid = client.put(
         "/api/v1/cart",
         headers=headers,
@@ -185,4 +193,4 @@ def test_custom_quantity_is_persisted_and_validated_in_account_cart(client, db_s
 
     restored = client.get("/api/v1/cart", headers=headers)
     assert restored.status_code == 200
-    assert restored.json()["items"][0]["class_count"] == 60
+    assert restored.json()["items"][0]["class_count"] == 75
