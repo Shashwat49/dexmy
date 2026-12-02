@@ -50,6 +50,22 @@ async def razorpay_package_webhook(
     package_order = db.execute(
         select(PackageOrder).where(PackageOrder.provider_order_id == order_id).with_for_update()
     ).scalar_one_or_none()
+    if package_order is None:
+        # Consolidated orders use the internal order UUID as Razorpay receipt.
+        # Resolve by receipt if the webhook wins the race against provider ID persistence.
+        pending_provider_order = razorpay_service.fetch_order(order_id)
+        try:
+            receipt_order_id = uuid.UUID(str(pending_provider_order.get("receipt")))
+        except (TypeError, ValueError):
+            receipt_order_id = None
+        if receipt_order_id is not None:
+            package_order = db.execute(
+                select(PackageOrder).where(PackageOrder.id == receipt_order_id).with_for_update()
+            ).scalar_one_or_none()
+            if package_order is not None:
+                if package_order.provider_order_id not in (None, order_id):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order does not match the package order")
+                package_order.provider_order_id = order_id
     if package_order is not None:
         if package_order.provider != "razorpay":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment provider mismatch")
