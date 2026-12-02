@@ -4,7 +4,8 @@ import SEO from "../components/SEO";
 import { useAuth } from "../context/AuthContext";
 import { getPackages } from "../api/packages";
 import { getSubjects } from "../api/subjects";
-import { addPackageToCart, readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";\nimport { mergePackageCart } from "../api/packageCart";
+import { addPackageToCart, readPackageCart, removePackageFromCart, replacePackageInCart, subscribePackageCart } from "../utils/packageCart";
+import { mergePackageCart } from "../api/packageCart";
 
 const formatMoney = (value, currency) => new Intl.NumberFormat(undefined, {
   style: "currency", currency, maximumFractionDigits: 2,
@@ -18,7 +19,8 @@ export default function PackageCart() {
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");\n  const lastSyncedCartRef = useRef("");
+  const [notice, setNotice] = useState("");
+  const lastSyncedCartRef = useRef("");
 
   useEffect(() => subscribePackageCart(() => setCart(readPackageCart())), []);
 
