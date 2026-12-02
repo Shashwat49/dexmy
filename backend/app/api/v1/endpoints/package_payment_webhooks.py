@@ -74,7 +74,9 @@ async def razorpay_package_webhook(
         else:
             if order.get("status") != "paid" or order.get("amount_paid") != expected_amount:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order is not fully paid")
-            provider_payment_id = provider_payment_id or order.get("id")
+            provider_payment_id = provider_payment_id or payment_entity.get("id")
+            if not provider_payment_id:
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Razorpay has not supplied the captured payment reference yet")
         activate_package_order(db, order=package_order, provider_payment_id=provider_payment_id)
         db.commit()
         return {"received": True}
