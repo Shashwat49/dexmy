@@ -1,19 +1,22 @@
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
+from app.models.package import PackagePlan
 from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
+from app.models.teacher import Subject
 from app.models.user import User, UserRole
 from app.schemas.package_order import PackageOrderCheckoutRequest, PackageOrderCheckoutResponse, PackageOrderRazorpayVerifyRequest
 from app.services import razorpay_service
+from app.services.invoice_pdf import render_package_order_invoice
 from app.services.package_order_service import activate_package_order, create_package_order
 from app.services.package_payment_service import activate_package_from_payment
 
@@ -143,3 +146,28 @@ def get_package_order_status(
         "package_count": len(payments),
         "activated_packages": sum(1 for payment in payments if payment.status == PaymentStatus.paid and payment.package_id is not None),
     }
+
+
+@router.get("/{order_id}/invoice.pdf")
+def download_package_order_invoice(
+    order_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    order = db.get(PackageOrder, order_id)
+    if order is None or not _can_access_order(current_user, order, db):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package order not found")
+    if order.status != "paid":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An invoice is available only after all packages are activated")
+    payments = db.scalars(select(Payment).where(Payment.package_order_id == order.id).order_by(Payment.created_at.asc())).all()
+    payer = db.get(User, order.payer_id)
+    student = db.get(User, order.student_id)
+    lines = []
+    for payment in payments:
+        plan = db.get(PackagePlan, payment.package_plan_id)
+        subject = db.get(Subject, payment.selected_subject_id) if payment.selected_subject_id else None
+        if plan is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A package in this order is no longer available")
+        lines.append({"label": f"{plan.name} · {subject.name if subject else 'Subject not specified'}", "class_count": payment.package_class_count or plan.class_count})
+    pdf = render_package_order_invoice(order, payments, payer_name=payer.full_name if payer else "Account holder", student_name=student.full_name if student else None, package_lines=lines)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="dexmy-invoice-order-{order.id}.pdf"'})
