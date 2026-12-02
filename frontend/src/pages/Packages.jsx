@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SEO from "../components/SEO";
-import { getPackages } from "../api/packages";
+import { getPackages, getPackageCurrencies } from "../api/packages";
 import { getAcademicPrograms } from "../api/academicPrograms";
 import { getPackagesForSelection } from "../utils/packageSelection";
 import { addPackageToCart, readPackageCart, subscribePackageCart } from "../utils/packageCart";
@@ -9,12 +9,13 @@ import { addPackageToCart, readPackageCart, subscribePackageCart } from "../util
 
 export default function Packages() {
   const [packages, setPackages] = useState([]);
+  const [supportedCurrencies, setSupportedCurrencies] = useState(["INR", "USD"]);
   const [programs, setPrograms] = useState([]);
   const [selectedProgramId, setSelectedProgramId] = useState(() => new URLSearchParams(window.location.search).get("program") || "");
   const [selectedSubjectId, setSelectedSubjectId] = useState(() => new URLSearchParams(window.location.search).get("subject") || "");
   const [currency, setCurrency] = useState(() => {
     const requestedCurrency = new URLSearchParams(window.location.search).get("currency");
-    return ["INR", "USD"].includes(requestedCurrency) ? requestedCurrency : "";
+    return ["INR", "USD", "GBP", "EUR"].includes(requestedCurrency) ? requestedCurrency : "";
   });
   const [error, setError] = useState("");
   const [cart, setCart] = useState(readPackageCart);
@@ -28,12 +29,15 @@ export default function Packages() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getAcademicPrograms(), getPackages()])
-      .then(([programData, packageData]) => {
+    Promise.all([getAcademicPrograms(), getPackages(), getPackageCurrencies()])
+      .then(([programData, packageData, currencyData]) => {
         if (!mounted) return;
         const availablePrograms = Array.isArray(programData) ? programData : [];
         setPrograms(availablePrograms);
         setPackages(Array.isArray(packageData) ? packageData : []);
+        const enabledCurrencies = Array.isArray(currencyData?.currencies) ? currencyData.currencies : ["INR", "USD"];
+        setSupportedCurrencies(enabledCurrencies);
+        if (currency && !enabledCurrencies.includes(currency)) setCurrency("");
         if (selectedSubjectId && !selectedProgramId) {
           const matchingProgram = availablePrograms.find((program) => program.subjects?.some((subject) => String(subject.id) === String(selectedSubjectId)));
           if (matchingProgram) setSelectedProgramId(String(matchingProgram.id));
@@ -134,7 +138,16 @@ export default function Packages() {
             <button type="button" onClick={() => setCurrency("")} className="text-sm font-semibold text-brand-gold underline underline-offset-4">Edit currency</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {[{ code: "INR", label: "INR · Indian rupee", symbol: "₹" }, { code: "USD", label: "USD · US dollar", symbol: "$" }].map((option) => <button key={option.code} type="button" aria-pressed={currency === option.code} onClick={() => setCurrency(option.code)} className={`rounded-xl border px-5 py-4 text-left font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${currency === option.code ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}><span aria-hidden="true" className="mr-3 text-brand-gold">{option.symbol}</span>{option.label}</button>)}
+            {supportedCurrencies.map((code) => {
+              const options = {
+                INR: { label: "Indian rupee", symbol: "₹" },
+                USD: { label: "US dollar", symbol: "$" },
+                GBP: { label: "British pound", symbol: "£" },
+                EUR: { label: "Euro", symbol: "€" },
+              };
+              const option = options[code];
+              return <button key={code} type="button" aria-pressed={currency === code} onClick={() => setCurrency(code)} className={`rounded-xl border px-5 py-4 text-left font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold ${currency === code ? "border-brand-gold bg-brand-gold/10" : "border-chalk-faint bg-panel hover:border-chalk-muted"}`}><span aria-hidden="true" className="mr-3 text-brand-gold">{option.symbol}</span>{code} · {option.label}</button>;
+            })}
           </div>
         </section>}
 
@@ -162,7 +175,7 @@ function PackageCard({ pkg, currency, subjectId, onAdd }) {
   const originalTotal = originalPrice * classCount;
   const savings = Math.round(originalTotal * discountPercent) / 100;
   const payableTotal = originalTotal - savings;
-  const symbol = currency === "INR" ? "₹" : "$";
+  const symbol = ({ INR: "₹", USD: "$", GBP: "£", EUR: "€" })[currency] || currency;
   const checkoutUrl = `/checkout/package?package=${encodeURIComponent(pkg.id)}&currency=${currency}&subject=${encodeURIComponent(subjectId)}&classCount=${classCount}`;
   return <article className="flex flex-col rounded-2xl border border-chalk-faint bg-panel p-6">
     {pkg.class_count === 75 && <span className="mb-3 inline-flex w-fit rounded-full bg-brand-gold/15 px-3 py-1 text-xs font-semibold text-brand-gold">Recommended · Accelerator</span>}
