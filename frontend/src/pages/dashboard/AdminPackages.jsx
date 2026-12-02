@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import DashboardLayout from "../../components/dashboard/DashboardLayout";
 import api from "../../api/client";
 import { packageAdminPayload, selectedSubjectIds } from "./packageAdmin";
+import { getAdminAcademicPrograms, updateAcademicProgramSubjects } from "../../api/academicPrograms";
 
 const blank = { name: "", description: "", class_count: 25, price: "", currency: "INR", is_custom: false, is_active: true, subject_ids: [] };
 const inputClass = "rounded-lg border border-chalk-faint bg-panel px-3 py-2.5 text-sm";
@@ -9,6 +10,10 @@ const inputClass = "rounded-lg border border-chalk-faint bg-panel px-3 py-2.5 te
 export default function AdminPackages() {
   const [items, setItems] = useState([]);
   const [subjects, setSubjects] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [selectedProgramId, setSelectedProgramId] = useState("");
+  const [programSubjectIds, setProgramSubjectIds] = useState([]);
+  const [programBusy, setProgramBusy] = useState(false);
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -17,12 +22,14 @@ export default function AdminPackages() {
 
   const load = useCallback(async () => {
     try {
-      const [packagesResponse, subjectsResponse] = await Promise.all([
+      const [packagesResponse, subjectsResponse, programsResponse] = await Promise.all([
         api.get("/admin/packages", { params: { include_inactive: true } }),
         api.get("/subjects"),
+        getAdminAcademicPrograms(),
       ]);
       setItems(packagesResponse.data || []);
       setSubjects(subjectsResponse.data || []);
+      setPrograms(programsResponse || []);
     } catch (e) {
       setError(e.response?.data?.detail || "Unable to load packages and subjects.");
     } finally {
@@ -31,7 +38,28 @@ export default function AdminPackages() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  const selectedProgram = programs.find((program) => String(program.id) === selectedProgramId);
   function change(key, value) { setForm((current) => ({ ...current, [key]: value })); }
+
+  function chooseProgram(programId) {
+    setSelectedProgramId(String(programId));
+    const program = programs.find((item) => String(item.id) === String(programId));
+    setProgramSubjectIds((program?.subjects || []).map((subject) => Number(subject.id)));
+  }
+
+  async function saveProgramSubjects() {
+    if (!selectedProgramId || programBusy) return;
+    setProgramBusy(true);
+    setError("");
+    try {
+      const updated = await updateAcademicProgramSubjects(Number(selectedProgramId), programSubjectIds);
+      setPrograms((current) => current.map((program) => program.id === updated.id ? updated : program));
+    } catch (e) {
+      setError(e.response?.data?.detail || "Unable to update programme subject mapping.");
+    } finally {
+      setProgramBusy(false);
+    }
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -113,6 +141,30 @@ export default function AdminPackages() {
         </div>
         <button disabled={busy} className="mt-5 rounded-lg bg-brand-red px-5 py-2.5 text-sm font-semibold disabled:opacity-50">{busy ? "Saving…" : editing ? "Save changes" : "Create package"}</button>
       </form>
+      <section className="mb-8 rounded-xl border border-chalk-faint bg-panel-2 p-6">
+        <div className="mb-4">
+          <h2 className="font-display text-xl">Boards, curricula &amp; examinations</h2>
+          <p className="mt-1 text-sm text-chalk-muted">Configure which existing subjects are available for each board or examination. Programmes without mappings remain unavailable on the public Packages page.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <label className="flex flex-col gap-2 text-sm">
+            <span>Academic programme</span>
+            <select value={selectedProgramId} onChange={(e) => chooseProgram(e.target.value)} className={inputClass}>
+              <option value="">Select a programme</option>
+              {programs.map((program) => <option key={program.id} value={program.id}>{program.name} · {program.program_type.toUpperCase()}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-2 text-sm">
+            <span>Available subjects</span>
+            <select multiple disabled={!selectedProgram || programBusy} value={programSubjectIds.map(String)} onChange={(e) => setProgramSubjectIds([...e.target.selectedOptions].map((option) => Number(option.value)))} className={inputClass + " min-h-32"}>
+              {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+            </select>
+            <span className="text-xs text-chalk-muted">Select only subjects that genuinely belong to this programme. Use Ctrl or Command for multiple selections.</span>
+          </label>
+        </div>
+        <button type="button" onClick={saveProgramSubjects} disabled={!selectedProgram || programBusy} className="mt-4 rounded-lg border border-brand-gold px-5 py-2.5 text-sm font-semibold text-brand-gold disabled:opacity-50">{programBusy ? "Saving…" : "Save subject mapping"}</button>
+        {selectedProgram && <p className="mt-3 text-xs text-chalk-muted">Currently mapped: {selectedProgram.subjects?.map((subject) => subject.name).join(", ") || "None"}</p>}
+      </section>
       {loading ? <p className="text-sm text-chalk-muted">Loading packages…</p> : <div className="overflow-x-auto rounded-xl border border-chalk-faint bg-panel-2">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-chalk-faint text-chalk-muted"><tr><th className="px-5 py-3">Package</th><th className="px-5 py-3">Classes</th><th className="px-5 py-3">Price</th><th className="px-5 py-3">Subjects</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Actions</th></tr></thead>
