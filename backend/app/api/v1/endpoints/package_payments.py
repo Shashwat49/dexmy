@@ -72,6 +72,10 @@ def _response_for_payment(payment: Payment, plan, *, razorpay_order_id=None, str
         original_amount=Decimal(str(payment.original_amount)) if payment.original_amount is not None else None,
         discount_amount=Decimal(str(payment.discount_amount)) if payment.discount_amount is not None else None,
         discount_percent=Decimal(str(payment.discount_percent)) if payment.discount_percent is not None else None,
+        estimated_settlement_amount_inr=Decimal(str(payment.estimated_settlement_amount_inr)) if payment.estimated_settlement_amount_inr is not None else None,
+        fx_rate_to_inr=Decimal(str(payment.fx_rate_to_inr)) if payment.fx_rate_to_inr is not None else None,
+        fx_rate_source=payment.fx_rate_source,
+        fx_rate_date=payment.fx_rate_date.isoformat() if payment.fx_rate_date else None,
         currency=payment.currency,
         razorpay_order_id=razorpay_order_id,
         razorpay_key_id=settings.RAZORPAY_KEY_ID if razorpay_order_id else None,
@@ -101,6 +105,7 @@ def package_checkout(
         idempotency_key=payload.idempotency_key,
         selected_subject_id=payload.selected_subject_id,
         class_count=payload.class_count,
+        currency=payload.currency,
     )
 
     if payment.status == PaymentStatus.paid:
@@ -125,7 +130,7 @@ def package_checkout(
     try:
         if payload.provider == "razorpay":
             amount_paise = _minor_units(payment.amount)
-            order = razorpay_service.create_order(amount_paise, "INR", receipt=str(payment.id))
+            order = razorpay_service.create_order(amount_paise, payment.currency, receipt=str(payment.id))
             payment.provider_order_id = order["id"]
             db.commit()
             return _response_for_payment(
