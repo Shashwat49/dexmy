@@ -77,10 +77,10 @@ async def razorpay_package_webhook(
 
     order = razorpay_service.fetch_order(order_id)
     expected_amount = _minor_units(payment.amount)
-    if order.get("amount") != expected_amount or order.get("currency") != payment.currency:
+    if order.get("amount") != expected_amount or str(order.get("currency", "")).upper() != payment.currency.upper():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay payment amount or currency mismatch")
     if event.get("event") == "payment.captured":
-        if payment_entity.get("status") != "captured" or payment_entity.get("amount") != expected_amount or payment_entity.get("currency") != payment.currency:
+        if payment_entity.get("status") != "captured" or payment_entity.get("amount") != expected_amount or str(payment_entity.get("currency", "")).upper() != payment.currency.upper():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay captured payment details do not match")
     elif order.get("status") != "paid" or order.get("amount_paid") != expected_amount:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order is not fully paid")
