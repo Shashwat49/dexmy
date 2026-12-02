@@ -160,8 +160,9 @@ def process_due_purchase_emails() -> int:
             job.status = "sending"
             job.attempts += 1
             job.locked_at = now
-            db.commit()
+        db.commit()
 
+        for job in jobs:
             try:
                 payment = db.get(Payment, job.payment_id)
                 if payment is None or payment.status != PaymentStatus.paid or payment.package_plan_id is None:
