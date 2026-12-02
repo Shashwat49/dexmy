@@ -353,3 +353,20 @@ def test_gbp_checkout_creates_razorpay_order_in_native_currency(db_session, seed
     assert response.razorpay_amount == 30_000
     assert captured["currency"] == "GBP"
     assert captured["amount"] == 30_000
+
+
+
+def test_package_currency_list_hides_international_until_enabled(monkeypatch):
+    from app.api.v1.endpoints.packages import list_package_currencies
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", False)
+    assert list_package_currencies()["currencies"] == ["INR", "USD"]
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.endpoints.packages._international_fx_rates", lambda: {
+        ("USD", "GBP"): (Decimal("0.80"), None),
+        ("USD", "EUR"): (Decimal("0.90"), None),
+        ("GBP", "INR"): (Decimal("110.00"), None),
+        ("EUR", "INR"): (Decimal("100.00"), None),
+    })
+    assert list_package_currencies()["currencies"] == ["INR", "USD", "GBP", "EUR"]
