@@ -140,8 +140,8 @@ export default function Packages() {
 
         {selectedSubject && currency && <section aria-labelledby="plans-heading" className="mt-10">
           <div className="mb-5"><p className="text-sm text-chalk-muted">{selectedProgram?.name} · {selectedSubject.name} · {currency}</p><h2 id="plans-heading" className="mt-1 text-2xl font-semibold">4. Available packages</h2></div>
-          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={() => {
-            const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency, classCount: arguments[0] });
+          {visible.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visible.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} currency={currency} subjectId={selectedSubjectId} onAdd={(classCount) => {
+            const result = addPackageToCart({ packageId: pkg.id, subjectId: selectedSubjectId, currency, classCount });
             setCart(result.cart);
             setCartMessage(result.added ? `${pkg.name} added to your cart.` : result.reason === "duplicate" ? "This package is already in your cart for the selected subject." : result.reason === "currency" ? "Your cart uses a different currency. Finish or clear that cart before adding another currency." : "This item could not be added to your cart.");
           }} />)}</div>
