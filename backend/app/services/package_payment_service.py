@@ -29,7 +29,7 @@ def get_package_plan(db: Session, package_plan_id: uuid.UUID) -> PackagePlan:
     plan = db.get(PackagePlan, package_plan_id)
     if plan is None or not plan.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package plan not found or inactive")
-    if plan.class_count < settings.PACKAGE_CUSTOM_MIN_CLASSES:
+    if not plan.is_custom and plan.class_count < 25:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package plan violates minimum class requirement")
     return plan
 
