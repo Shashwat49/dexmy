@@ -65,4 +65,4 @@ Verification status: pending GitHub Actions CI on the pull request. This branch 
 - Run the worker only when `PURCHASE_EMAILS_ENABLED=true`; it remains disabled by default until migration 010 and a verified sender are configured.
 - Added tests for outbox creation/idempotency, disabled-by-default behavior, and additive/RLS-protected migration shape.
 
-Verification status: pending CI for the latest branch head. Migration 010 has not been applied to production, and no purchase email has been sent to real customers.
+Verification status: latest completed GitHub Actions run passed frontend tests/build and focused backend PostgreSQL regression tests. Production migrations 009 and 010 were applied on 2026-12-02 and verified: all three tables exist, RLS is enabled with zero public policies, and all new tables contain zero rows. The application code is not yet merged/deployed. Purchase email delivery remains disabled until a verified sender is confirmed and `PURCHASE_EMAILS_ENABLED=true` is configured.
