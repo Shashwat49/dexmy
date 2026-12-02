@@ -35,6 +35,7 @@ export default function PackageCart() {
     const localItems = readPackageCart().map((item) => ({
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
+      class_count: item.classCount || null,
     }));
     mergePackageCart(localItems)
       .then((serverCart) => {
@@ -44,6 +45,7 @@ export default function PackageCart() {
             packageId: item.package_plan_id,
             subjectId: String(item.subject_id),
             currency: item.currency,
+            classCount: item.class_count,
           });
         }
         if (active) {
@@ -65,6 +67,7 @@ export default function PackageCart() {
     const items = cart.map((item) => ({
       package_plan_id: item.packageId,
       selected_subject_id: Number(item.subjectId),
+      class_count: item.classCount || null,
     }));
     const syncKey = JSON.stringify(items);
     if (lastSyncedCartRef.current === syncKey) return;
@@ -96,8 +99,12 @@ export default function PackageCart() {
     const subject = subjects.find((entry) => String(entry.id) === item.subjectId);
     const associated = pkg?.subject_ids ?? pkg?.subjects?.map((entry) => entry.id) ?? [];
     const eligible = Boolean(pkg?.is_active && subject && (!associated.length || associated.some((id) => String(id) === item.subjectId)));
-    const subtotal = eligible ? Number(pkg.price) * Number(pkg.class_count) : 0;
-    return { ...item, pkg, subject, eligible, subtotal, classes: eligible ? Number(pkg.class_count) : 0 };
+    const classes = eligible ? Number(item.classCount || pkg.class_count) : 0;
+    const subtotal = eligible ? Number(pkg.price) * classes : 0;
+    const discountPercent = eligible ? Number(pkg.discount_percent ?? 25) : 0;
+    const savings = eligible ? Math.round(subtotal * discountPercent) / 100 : 0;
+    const payable = eligible ? Math.max(0, subtotal - savings) : 0;
+    return { ...item, pkg, subject, eligible, subtotal, savings, payable, discountPercent, classes };
   }), [cart, packages, subjects]);
 
   const currency = cart[0]?.currency;
@@ -114,14 +121,18 @@ export default function PackageCart() {
         packageName: pkg.name,
         subjectName: subject.name,
         currency,
+        classCount: Number(pkg.class_count),
+        isCustom: Boolean(pkg.is_custom),
       }))), [packages, subjects, currency]);
   const validLines = lines.filter((line) => line.eligible);
   const invalidCount = lines.length - validLines.length;
-  const total = validLines.reduce((sum, line) => sum + line.subtotal, 0);
+  const originalTotal = validLines.reduce((sum, line) => sum + line.subtotal, 0);
+  const totalSavings = validLines.reduce((sum, line) => sum + line.savings, 0);
+  const total = validLines.reduce((sum, line) => sum + line.payable, 0);
   const totalClasses = validLines.reduce((sum, line) => sum + line.classes, 0);
 
   const checkoutLine = (line) => {
-    const path = `/checkout/package?package=${encodeURIComponent(line.packageId)}&currency=${line.currency}&subject=${encodeURIComponent(line.subjectId)}&cartKey=${encodeURIComponent(line.key)}`;
+    const path = `/checkout/package?package=${encodeURIComponent(line.packageId)}&currency=${line.currency}&subject=${encodeURIComponent(line.subjectId)}&classCount=${line.classes}&cartKey=${encodeURIComponent(line.key)}`;
     if (!user) navigate(`/login?next=${encodeURIComponent(path)}`);
     else navigate(path);
   };
@@ -141,6 +152,7 @@ export default function PackageCart() {
           const items = readPackageCart().map((item) => ({
             package_plan_id: item.packageId,
             selected_subject_id: Number(item.subjectId),
+            class_count: item.classCount || null,
           }));
           try {
             await replacePackageCart(items);
@@ -160,7 +172,7 @@ export default function PackageCart() {
             <section className="space-y-4" aria-label="Cart items">
               {lines.map((line) => <article key={line.key} className="rounded-2xl border border-chalk-faint bg-panel p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div><p className="text-xs font-semibold uppercase tracking-wider text-brand-gold">{line.subject?.name || "Subject unavailable"}</p><h2 className="mt-1 text-lg font-semibold">{line.pkg?.name || "Package unavailable"}</h2><p className="mt-1 text-sm text-chalk-muted">{line.eligible ? `${line.classes} classes · ${formatMoney(Number(line.pkg.price), line.currency)} per class` : "This package is no longer available for the selected subject/currency."}</p></div>
+                  <div><p className="text-xs font-semibold uppercase tracking-wider text-brand-gold">{line.subject?.name || "Subject unavailable"}</p><h2 className="mt-1 text-lg font-semibold">{line.pkg?.name || "Package unavailable"}</h2><p className="mt-1 text-sm text-chalk-muted">{line.eligible ? `${line.classes} classes · ${formatMoney(Number(line.pkg.price) * (1 - line.discountPercent / 100), line.currency)} per class after ${line.discountPercent}% discount` : "This package is no longer available for the selected subject/currency."}</p></div>
                   <button type="button" onClick={() => removePackageFromCart(line.key)} className="text-sm font-semibold text-red-300 underline underline-offset-4">Remove</button>
                 </div>
                 <label className="mt-4 block text-xs font-medium text-chalk-muted">
@@ -169,7 +181,8 @@ export default function PackageCart() {
                     value={`${line.packageId}|${line.subjectId}`}
                     onChange={(event) => {
                       const [packageId, subjectId] = event.target.value.split("|");
-                      const result = replacePackageInCart(line.key, { packageId, subjectId, currency: line.currency });
+                      const option = alternatives.find((entry) => entry.packageId === packageId && entry.subjectId === subjectId);
+                      const result = replacePackageInCart(line.key, { packageId, subjectId, currency: line.currency, classCount: option?.classCount });
                       if (result.updated) setNotice("Cart item updated using the current catalogue.");
                       else setNotice(result.reason === "duplicate" ? "That package and subject are already in your cart." : "This cart item could not be changed.");
                     }}
@@ -179,7 +192,28 @@ export default function PackageCart() {
                     {alternatives.map((option) => <option key={`${option.packageId}|${option.subjectId}`} value={`${option.packageId}|${option.subjectId}`}>{option.subjectName} · {option.packageName}</option>)}
                   </select>
                 </label>
-                {line.eligible && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-chalk-faint pt-4"><span className="text-sm text-chalk-muted">Package subtotal</span><strong className="text-lg">{formatMoney(line.subtotal, line.currency)}</strong></div>}
+                {line.eligible && line.pkg.is_custom && <label className="mt-4 block text-xs font-medium text-chalk-muted">
+                  Number of classes ({line.pkg.custom_min_classes || 25}–{line.pkg.custom_max_classes || 500})
+                  <input
+                    type="number"
+                    min={line.pkg.custom_min_classes || 25}
+                    max={line.pkg.custom_max_classes || 500}
+                    step="1"
+                    value={line.classes}
+                    onChange={(event) => {
+                      const nextCount = Number(event.target.value);
+                      if (!Number.isInteger(nextCount) || nextCount < (line.pkg.custom_min_classes || 25) || nextCount > (line.pkg.custom_max_classes || 500)) return;
+                      const result = replacePackageInCart(line.key, { packageId: line.packageId, subjectId: line.subjectId, currency: line.currency, classCount: nextCount });
+                      if (result.updated) setNotice("Custom package quantity updated.");
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-chalk-faint bg-panel-2 px-3 py-2.5 text-sm text-chalk"
+                  />
+                </label>}
+                {line.eligible && <div className="mt-4 space-y-2 border-t border-chalk-faint pt-4 text-sm">
+                  <div className="flex justify-between gap-3 text-chalk-muted"><span>Original price</span><span>{formatMoney(line.subtotal, line.currency)}</span></div>
+                  <div className="flex justify-between gap-3 text-brand-gold"><span>{line.discountPercent}% discount</span><span>−{formatMoney(line.savings, line.currency)}</span></div>
+                  <div className="flex justify-between gap-3"><span className="font-semibold">Package total</span><strong className="text-lg">{formatMoney(line.payable, line.currency)}</strong></div>
+                </div>}
                 {line.eligible && <button type="button" onClick={() => checkoutLine(line)} className="mt-4 rounded-lg border border-chalk-faint px-4 py-2 text-sm font-semibold text-brand-gold hover:border-brand-gold">Checkout this package</button>}
               </article>)}
             </section>
@@ -189,13 +223,15 @@ export default function PackageCart() {
                 <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Valid packages</dt><dd className="font-semibold">{validLines.length}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Total classes</dt><dd className="font-semibold">{totalClasses}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Currency</dt><dd className="font-semibold">{currency || "—"}</dd></div>
-                <div className="flex justify-between gap-3 border-t border-chalk-faint pt-4"><dt className="text-chalk-muted">Current catalogue total</dt><dd className="text-lg font-bold">{currency ? formatMoney(total, currency) : "—"}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-chalk-muted">Original total</dt><dd className="font-semibold">{currency ? formatMoney(originalTotal, currency) : "—"}</dd></div>
+                <div className="flex justify-between gap-3 text-brand-gold"><dt>Package savings</dt><dd className="font-semibold">−{currency ? formatMoney(totalSavings, currency) : "—"}</dd></div>
+                <div className="flex justify-between gap-3 border-t border-chalk-faint pt-4"><dt className="text-chalk-muted">Payable total</dt><dd className="text-lg font-bold">{currency ? formatMoney(total, currency) : "—"}</dd></div>
                 {invalidCount > 0 && <p className="text-xs text-red-300">{invalidCount} item(s) need to be removed or reselected before checkout.</p>}
               </dl>
               {validLines.length > 1 ? <p className="mt-5 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-xs leading-5 text-chalk-muted">Your selections are saved together. Consolidated multi-package payment is not enabled yet; use the individual checkout action on each package. Each successful payment creates its own independent package balance.</p>
                 : validLines.length === 1 ? <button type="button" onClick={() => checkoutLine(validLines[0])} className="mt-5 w-full rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold">Proceed to checkout</button>
                   : <button type="button" disabled className="mt-5 w-full cursor-not-allowed rounded-xl bg-panel-2 px-4 py-3 text-sm font-semibold text-chalk-muted">Resolve unavailable items</button>}
-              <p className="mt-3 text-xs leading-5 text-chalk-muted">No discount or tax is added here. Final pricing is revalidated by the payment service before checkout.</p>
+              <p className="mt-3 text-xs leading-5 text-chalk-muted">The 25% package discount is calculated again by Dexmy's backend at checkout. No tax is added unless separately stated on your invoice.</p>
             </aside>
           </div>
         )}
