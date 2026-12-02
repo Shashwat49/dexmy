@@ -283,7 +283,7 @@ def test_gbp_checkout_uses_dated_fx_and_records_inr_estimate(db_session, seed_da
     assert payment.amount == Decimal("300.00")
     assert payment.estimated_settlement_amount_inr == Decimal("33000.00")
     assert payment.fx_rate_to_inr == Decimal("110.00000000")
-    assert payment.pricing_snapshot["fx_rate"] == "0.8"
+    assert Decimal(payment.pricing_snapshot["fx_rate"]) == Decimal("0.80")
     assert payment.pricing_snapshot["fx_source"] == "Frankfurter daily reference rates"
 
 
@@ -301,3 +301,53 @@ def test_international_currency_is_rejected_until_merchant_flag_is_enabled(monke
 
     with pytest.raises(ValueError, match="not enabled"):
         calculate_package_pricing(plan, currency="GBP")
+
+
+
+def test_gbp_checkout_creates_razorpay_order_in_native_currency(db_session, seed_data, monkeypatch):
+    from datetime import date
+    from app.api.v1.endpoints.package_payments import package_checkout
+    from app.schemas.package_payment import PackageCheckoutRequest
+
+    monkeypatch.setattr("app.core.config.settings.RAZORPAY_INTERNATIONAL_ENABLED", True)
+
+    def fake_fx(base, quote):
+        return {
+            ("USD", "GBP"): Decimal("0.80"),
+            ("GBP", "INR"): Decimal("110.00"),
+        }[(base, quote)], date(2026, 12, 2)
+
+    monkeypatch.setattr("app.services.package_pricing_service.get_fx_rate", fake_fx)
+    captured = {}
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.package_payments.razorpay_service.create_order",
+        lambda amount, currency, receipt: captured.update(amount=amount, currency=currency, receipt=receipt) or {"id": "order_gbp_test"},
+    )
+
+    student = seed_data["student"]
+    plan = PackagePlan(
+        name="GBP checkout package",
+        class_count=25,
+        price=Decimal("20.00"),
+        currency="USD",
+        is_active=True,
+    )
+    db_session.add(plan)
+    db_session.flush()
+
+    response = package_checkout(
+        PackageCheckoutRequest(
+            package_plan_id=plan.id,
+            provider="razorpay",
+            idempotency_key=uuid.uuid4(),
+            currency="GBP",
+        ),
+        current_user=student,
+        db=db_session,
+    )
+
+    assert response.currency == "GBP"
+    assert response.amount == Decimal("300.00")
+    assert response.razorpay_amount == 30_000
+    assert captured["currency"] == "GBP"
+    assert captured["amount"] == 30_000
