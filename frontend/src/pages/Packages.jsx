@@ -29,7 +29,7 @@ export default function Packages() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getAcademicPrograms(), getPackages(), getPackageCurrencies()])
+    Promise.all([getAcademicPrograms(), getPackages(), getPackageCurrencies().catch(() => ({ currencies: ["INR", "USD"] }))])
       .then(([programData, packageData, currencyData]) => {
         if (!mounted) return;
         const availablePrograms = Array.isArray(programData) ? programData : [];
