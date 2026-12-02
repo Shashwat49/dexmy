@@ -21,6 +21,7 @@ class CartItemInput(BaseModel):
     package_plan_id: uuid.UUID
     selected_subject_id: int = Field(ge=1)
     class_count: int | None = Field(default=None, ge=25, le=500)
+    currency: str | None = Field(default=None, pattern="^(INR|USD|GBP|EUR)$")
 
 
 class CartMergeRequest(BaseModel):
@@ -104,7 +105,8 @@ def merge_package_cart(
             continue
         seen.add(key)
         plan = get_package_plan(db, entry.package_plan_id)
-        validate_package_selection(db, plan, currency=plan.currency, subject_id=entry.selected_subject_id)
+        selected_currency = entry.currency or plan.currency
+        validate_package_selection(db, plan, currency=selected_currency, subject_id=entry.selected_subject_id)
         try:
             quantity = resolve_package_class_count(plan, entry.class_count)
         except ValueError as exc:
@@ -112,14 +114,14 @@ def merge_package_cart(
         if db.get(Subject, entry.selected_subject_id) is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected subject does not exist")
         if requested_currency is None:
-            requested_currency = plan.currency
-        elif requested_currency != plan.currency:
+            requested_currency = selected_currency
+        elif requested_currency != selected_currency:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain packages in one currency only")
 
-        if cart is not None and cart.currency != plan.currency and cart.items:
+        if cart is not None and cart.currency != selected_currency and cart.items:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Your saved cart uses {cart.currency}. Complete or clear that cart before adding {plan.currency} packages.",
+                detail=f"Your saved cart uses {cart.currency}. Complete or clear that cart before adding {selected_currency} packages.",
             )
         incoming.append((plan, entry.selected_subject_id, quantity))
 
@@ -185,9 +187,8 @@ def replace_package_cart(
         if key in validated:
             continue
         plan = get_package_plan(db, entry.package_plan_id)
-        if plan.currency not in {"INR", "USD"}:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This package currency is not supported for checkout")
-        validate_package_selection(db, plan, currency=plan.currency, subject_id=entry.selected_subject_id)
+        selected_currency = entry.currency or plan.currency
+        validate_package_selection(db, plan, currency=selected_currency, subject_id=entry.selected_subject_id)
         try:
             quantity = resolve_package_class_count(plan, entry.class_count)
         except ValueError as exc:
@@ -195,7 +196,7 @@ def replace_package_cart(
         if db.get(Subject, entry.selected_subject_id) is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected subject does not exist")
         validated[key] = (plan, quantity)
-        currencies.add(plan.currency)
+        currencies.add(selected_currency)
 
     if len(currencies) > 1:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain packages in one currency only")
