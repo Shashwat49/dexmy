@@ -32,7 +32,7 @@ def test_consolidated_order_activates_every_line_once(db_session, seed_data, mon
         Payment(
             payer_id=student.id,
             student_id=student.id,
-            amount=Decimal("30.00"),
+            amount=Decimal("30.00") if index == 0 else Decimal("50.00"),
             original_amount=Decimal("40.00"),
             discount_amount=Decimal("10.00"),
             discount_percent=Decimal("25.00"),
