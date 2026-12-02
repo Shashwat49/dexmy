@@ -34,3 +34,9 @@ class PackageOrderCheckoutResponse(BaseModel):
     stripe_client_secret: str | None = None
     stripe_publishable_key: str | None = None
     stripe_amount: int | None = None
+
+
+class PackageOrderRazorpayVerifyRequest(BaseModel):
+    razorpay_order_id: str = Field(min_length=1, max_length=255)
+    razorpay_payment_id: str = Field(min_length=1, max_length=255)
+    razorpay_signature: str = Field(min_length=1, max_length=512)
