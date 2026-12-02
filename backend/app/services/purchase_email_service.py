@@ -11,7 +11,7 @@ from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
@@ -142,13 +142,25 @@ def process_due_purchase_emails() -> int:
     delivered = 0
 
     with SessionLocal() as db:
+        # A worker may crash on the final allowed attempt. Close that stale
+        # lease as terminal instead of retrying beyond the configured cap.
+        db.execute(
+            update(PurchaseEmailDelivery)
+            .where(
+                PurchaseEmailDelivery.status == "sending",
+                PurchaseEmailDelivery.locked_at < stale_before,
+                PurchaseEmailDelivery.attempts >= MAX_ATTEMPTS,
+            )
+            .values(status="dead", locked_at=None, last_error="Worker lease expired after maximum delivery attempts")
+        )
+        db.commit()
         jobs = db.execute(
             select(PurchaseEmailDelivery)
             .where(
                 or_(
                     PurchaseEmailDelivery.status == "pending",
                     (PurchaseEmailDelivery.status == "failed") & (PurchaseEmailDelivery.attempts < MAX_ATTEMPTS) & (PurchaseEmailDelivery.next_attempt_at <= now),
-                    (PurchaseEmailDelivery.status == "sending") & (PurchaseEmailDelivery.locked_at < stale_before),
+                    (PurchaseEmailDelivery.status == "sending") & (PurchaseEmailDelivery.locked_at < stale_before) & (PurchaseEmailDelivery.attempts < MAX_ATTEMPTS),
                 )
             )
             .order_by(PurchaseEmailDelivery.created_at.asc())
