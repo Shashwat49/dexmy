@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models.booking import Booking, BookingStatus
 from app.models.external_class_record import ExternalClassRecord
 from app.models.package import PackagePlan, StudentPackage
+from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.student import ParentStudentLink
 from app.models.teacher import Subject
@@ -22,6 +23,7 @@ from app.schemas.package_payment import (
 )
 from app.services import razorpay_service, stripe_service
 from app.services.invoice_pdf import render_payment_invoice
+from app.services.package_order_service import activate_package_order
 from app.services.package_payment_service import (
     activate_package_from_payment,
     get_or_create_payment,
@@ -215,6 +217,34 @@ async def package_stripe_webhook(request: Request, db: Session = Depends(get_db)
     if event["type"] in ("payment_intent.succeeded", "payment_intent.payment_failed"):
         intent = event["data"]["object"]
         metadata = intent.get("metadata") or {}
+        if metadata.get("package_order_id"):
+            try:
+                order_uuid = uuid.UUID(metadata["package_order_id"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid package order metadata")
+            package_order = db.execute(
+                select(PackageOrder).where(PackageOrder.id == order_uuid).with_for_update()
+            ).scalar_one_or_none()
+            if package_order is None:
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Package order is not committed yet")
+            if package_order.provider != "stripe" or package_order.provider_order_id not in (None, intent["id"]):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PaymentIntent does not match the package order")
+            package_order.provider_order_id = intent["id"]
+            if event["type"] == "payment_intent.payment_failed":
+                if package_order.status == "created":
+                    package_order.status = "failed"
+                    for line in db.scalars(select(Payment).where(Payment.package_order_id == package_order.id)).all():
+                        if line.status != PaymentStatus.paid:
+                            line.status = PaymentStatus.failed
+                    db.commit()
+                return {"received": True}
+            expected_amount = _minor_units(package_order.amount)
+            if intent.get("amount") != expected_amount or intent.get("currency") != package_order.currency.lower():
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment amount or currency mismatch")
+            activate_package_order(db, order=package_order, provider_payment_id=intent["id"])
+            db.commit()
+            return {"received": True}
+
         payment = db.execute(
             select(Payment).where(Payment.provider_order_id == intent["id"]).with_for_update()
         ).scalar_one_or_none()
