@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, aliased
@@ -65,7 +67,7 @@ def list_meet_class_records(
 
 @router.delete("/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_meet_class_record(
-    record_id: str,
+    record_id: uuid.UUID,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
