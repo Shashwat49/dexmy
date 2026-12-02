@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,6 +48,11 @@ class Payment(Base):
     )
     payer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    # Immutable price breakdown captured when the checkout is created.
+    original_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    discount_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    discount_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    pricing_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     currency: Mapped[str] = mapped_column(String(10), nullable=False)
     provider: Mapped[PaymentProvider] = mapped_column(Enum(PaymentProvider, name="payment_provider"), nullable=False)
     provider_order_id: Mapped[str | None] = mapped_column(String(255), index=True)
