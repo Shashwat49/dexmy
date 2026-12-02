@@ -191,9 +191,9 @@ def verify_package_razorpay(
     order = razorpay_service.fetch_order(payload.razorpay_order_id)
     provider_payment = razorpay_service.fetch_payment(payload.razorpay_payment_id)
     expected_amount = _minor_units(payment.amount)
-    if order.get("amount") != expected_amount or order.get("currency") != payment.currency:
+    if order.get("amount") != expected_amount or str(order.get("currency", "")).upper() != payment.currency.upper():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment amount or currency does not match the package")
-    if provider_payment.get("order_id") != payload.razorpay_order_id or provider_payment.get("status") != "captured" or provider_payment.get("amount") != expected_amount or provider_payment.get("currency") != payment.currency:
+    if provider_payment.get("order_id") != payload.razorpay_order_id or provider_payment.get("status") != "captured" or provider_payment.get("amount") != expected_amount or str(provider_payment.get("currency", "")).upper() != payment.currency.upper():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay has not confirmed a captured payment for this order")
 
     activate_package_from_payment(db, payment_id=payment.id, provider_payment_id=payload.razorpay_payment_id)
