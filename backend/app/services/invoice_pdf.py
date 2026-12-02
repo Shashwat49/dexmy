@@ -143,3 +143,84 @@ def render_payment_invoice(payment, *, payer_name: str, student_name: str | None
     pdf.showPage()
     pdf.save()
     return output.getvalue()
+
+
+def render_package_order_invoice(order, payments, *, payer_name: str, student_name: str | None, package_lines: list[dict]) -> bytes:
+    """Render one invoice for a consolidated package order using its persisted totals."""
+    output = BytesIO()
+    page_width, page_height = A4
+    pdf = canvas.Canvas(output, pagesize=A4, pageCompression=1)
+    order_ref = str(order.id).replace("-", "").upper()
+    created_at = order.created_at
+    invoice_year = created_at.year if isinstance(created_at, datetime) else "NA"
+    invoice_number = f"DEX-{invoice_year}-ORD-{order_ref}"
+    pdf.setTitle(f"Dexmy invoice {invoice_number}")
+    pdf.setAuthor("Dexmy")
+    margin = 52
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica-Bold", 23)
+    pdf.drawString(margin, page_height - 76, "DEXMY")
+    pdf.setFont("Helvetica-Bold", 24)
+    pdf.drawRightString(page_width - margin, page_height - 74, "INVOICE")
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    pdf.drawRightString(page_width - margin, page_height - 93, "Consolidated package order")
+    top = page_height - 125
+    pdf.setStrokeColor(GOLD)
+    pdf.setLineWidth(2)
+    pdf.line(margin, top, page_width - margin, top)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin, top - 25, "INVOICE REFERENCE")
+    pdf.drawString(page_width / 2, top - 25, "ORDER STATUS")
+    pdf.drawString(margin, top - 58, "BILLED TO")
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(margin, top - 40, invoice_number)
+    pdf.drawString(page_width / 2, top - 40, str(order.status).upper())
+    pdf.drawString(margin, top - 75, payer_name or "Account holder")
+    pdf.setFillColor(MUTED)
+    pdf.drawString(margin, top - 91, f"Student: {student_name}" if student_name else "Student: Not recorded")
+    row_top = top - 125
+    pdf.setFillColor(GREEN)
+    pdf.roundRect(margin, row_top - 28, page_width - 2 * margin, 30, 5, fill=1, stroke=0)
+    pdf.setFillColor(colors.white)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin + 10, row_top - 18, "PACKAGE / SUBJECT")
+    pdf.drawRightString(page_width - margin - 10, row_top - 18, "CLASSES")
+    y = row_top - 48
+    pdf.setFillColor(GREEN)
+    pdf.setFont("Helvetica", 9)
+    for line in package_lines[:18]:
+        label = str(line.get("label") or "Tutoring package")[:68]
+        pdf.drawString(margin + 10, y, label)
+        pdf.drawRightString(page_width - margin - 10, y, str(line.get("class_count") or 0))
+        y -= 17
+        if y < 190:
+            pdf.showPage()
+            y = page_height - 70
+            pdf.setFillColor(GREEN)
+            pdf.setFont("Helvetica", 9)
+    if len(package_lines) > 18:
+        pdf.setFillColor(MUTED)
+        pdf.drawString(margin + 10, y, f"+ {len(package_lines) - 18} additional package line(s)")
+        y -= 20
+    y -= 12
+    pdf.setStrokeColor(colors.HexColor("#DCE3DE"))
+    pdf.line(page_width - margin - 220, y, page_width - margin, y)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 9)
+    currency = order.currency
+    pdf.drawString(page_width - margin - 220, y - 18, "Original package total")
+    pdf.drawRightString(page_width - margin, y - 18, f"{currency} {order.original_amount}")
+    pdf.drawString(page_width - margin - 220, y - 36, f"Package discount ({order.discount_percent}%)")
+    pdf.drawRightString(page_width - margin, y - 36, f"- {currency} {order.discount_amount}")
+    pdf.setFillColor(RED)
+    pdf.setFont("Helvetica-Bold", 14)
+    pdf.drawString(page_width - margin - 220, y - 64, "Total paid")
+    pdf.drawRightString(page_width - margin, y - 64, f"{currency} {order.amount}")
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 8)
+    pdf.drawCentredString(page_width / 2, 48, f"Order reference: {order.id} · Generated from Dexmy's recorded payment details.")
+    pdf.save()
+    return output.getvalue()
