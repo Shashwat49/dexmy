@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.package import PackageCreditLedger, PackagePlan, StudentPackage
 from app.models.payment import Payment, PaymentStatus
+from app.services.purchase_email_service import enqueue_purchase_email
 from app.models.teacher import Subject
 
 
@@ -115,10 +116,12 @@ def activate_package_from_payment(db: Session, *, payment_id: uuid.UUID, provide
         if payment.package_id is not None:
             package = db.get(StudentPackage, payment.package_id)
             if package is not None:
+                enqueue_purchase_email(db, payment)
                 return package
         existing_package = db.execute(select(StudentPackage).where(StudentPackage.payment_id == payment.id)).scalar_one_or_none()
         if existing_package is not None:
             payment.package_id = existing_package.id
+            enqueue_purchase_email(db, payment)
             db.flush()
             return existing_package
 
@@ -174,5 +177,6 @@ def activate_package_from_payment(db: Session, *, payment_id: uuid.UUID, provide
         created_by=None,
     ))
     payment.package_id = package.id
+    enqueue_purchase_email(db, payment)
     db.flush()
     return package

@@ -19,6 +19,8 @@ export default function AdminPayments() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [downloadingId, setDownloadingId] = useState(null);
+  const [resendingId, setResendingId] = useState(null);
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,6 +69,22 @@ export default function AdminPayments() {
     setPage(1);
   };
 
+  const resendPurchaseEmail = async (paymentId) => {
+    if (resendingId) return;
+    setResendingId(paymentId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await api.post("/admin/finance/payments/" + paymentId + "/resend-email");
+      setNotice(response.data?.message || "Purchase email queued.");
+      await load();
+    } catch (e) {
+      setError(e.response?.data?.detail || "Unable to queue the purchase email.");
+    } finally {
+      setResendingId(null);
+    }
+  };
+
   return (
     <DashboardLayout>
       <div className="border-b border-chalk-faint px-8 py-5.5">
@@ -91,6 +109,7 @@ export default function AdminPayments() {
       </div>
 
       <div className="flex-1 overflow-auto px-8 py-7">
+        {notice && <div role="status" className="mb-5 rounded-xl border border-green-500/20 bg-green-500/10 px-5 py-4 text-sm text-green-400">{notice}</div>}
         {error && (
           <div className="mb-5 flex items-center justify-between rounded-xl border border-brand-red/30 bg-brand-red/10 px-5 py-4 text-sm text-brand-red">
             <span>{error}</span>
@@ -119,7 +138,7 @@ export default function AdminPayments() {
                     <th className="px-5 py-4">Status</th>
                     <th className="px-5 py-4">Reference</th>
                     <th className="px-5 py-4">Date</th>
-                    <th className="px-5 py-4">Invoice</th>
+                    <th className="px-5 py-4">Invoice / email</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-chalk-faint">
@@ -143,9 +162,15 @@ export default function AdminPayments() {
                       </td>
                       <td className="px-5 py-4">
                         {p.invoice_available ? (
-                          <button type="button" onClick={() => downloadInvoice(p.id)} disabled={!!downloadingId} className="whitespace-nowrap font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">
-                            {downloadingId === p.id ? "Preparing…" : "Download PDF"}
-                          </button>
+                          <div className="flex min-w-[150px] flex-col items-start gap-2">
+                            <button type="button" onClick={() => downloadInvoice(p.id)} disabled={!!downloadingId} className="whitespace-nowrap font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">
+                              {downloadingId === p.id ? "Preparing…" : "Download PDF"}
+                            </button>
+                            <span className="text-xs text-chalk-muted">Email: {p.email_delivery_status || "not queued"}</span>
+                            <button type="button" onClick={() => resendPurchaseEmail(p.id)} disabled={!!resendingId} className="whitespace-nowrap text-xs font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">
+                              {resendingId === p.id ? "Queueing…" : p.email_delivery_status === "sent" ? "Resend email" : "Queue email"}
+                            </button>
+                          </div>
                         ) : "—"}
                       </td>
                     </tr>

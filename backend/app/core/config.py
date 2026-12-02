@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     CLASS_REMINDERS_ENABLED: bool = False
     CLASS_REMINDER_INTERVAL_SECONDS: int = 60
     CLASS_REMINDER_MINUTES_BEFORE: int = 30
+    PURCHASE_EMAILS_ENABLED: bool = False
+    PURCHASE_EMAIL_INTERVAL_SECONDS: int = 30
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USE_TLS: bool = True
