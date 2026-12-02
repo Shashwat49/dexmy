@@ -231,7 +231,11 @@ export default function PackageCart() {
                 <div className="flex justify-between gap-3 border-t border-chalk-faint pt-4"><dt className="text-chalk-muted">Payable total</dt><dd className="text-lg font-bold">{currency ? formatMoney(total, currency) : "—"}</dd></div>
                 {invalidCount > 0 && <p className="text-xs text-red-300">{invalidCount} item(s) need to be removed or reselected before checkout.</p>}
               </dl>
-              {validLines.length > 1 ? <p className="mt-5 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-xs leading-5 text-chalk-muted">Your selections are saved together. Consolidated multi-package payment is not enabled yet; use the individual checkout action on each package. Each successful payment creates its own independent package balance.</p>
+              {validLines.length > 1 ? <button type="button" onClick={() => {
+                const path = "/checkout/cart/order";
+                if (!user) navigate(`/login?next=${encodeURIComponent(path)}`);
+                else navigate(path);
+              }} disabled={invalidCount > 0} className="mt-5 w-full rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">Pay for all packages together</button>
                 : validLines.length === 1 ? <button type="button" onClick={() => checkoutLine(validLines[0])} className="mt-5 w-full rounded-xl bg-brand-red px-4 py-3 text-sm font-semibold">Proceed to checkout</button>
                   : <button type="button" disabled className="mt-5 w-full cursor-not-allowed rounded-xl bg-panel-2 px-4 py-3 text-sm font-semibold text-chalk-muted">Resolve unavailable items</button>}
               <p className="mt-3 text-xs leading-5 text-chalk-muted">The 25% package discount is calculated again by Dexmy's backend at checkout. No tax is added unless separately stated on your invoice.</p>
