@@ -80,7 +80,7 @@ def get_or_create_payment(
         "unit_price": str(pricing["unit_price"]),
         "fx_rate": str(pricing["fx_rate"]),
         "fx_date": pricing["fx_date"].isoformat() if pricing["fx_date"] else None,
-        "fx_rate_to_inr": str(pricing["fx_rate_to_inr"]),
+        "fx_rate_to_inr": str(pricing["fx_rate_to_inr"]) if pricing["fx_rate_to_inr"] is not None else None,
         "fx_rate_to_inr_date": pricing["fx_rate_to_inr_date"].isoformat() if pricing["fx_rate_to_inr_date"] else None,
         "fx_source": pricing["fx_source"],
         "estimated_settlement_amount_inr": str(pricing["estimated_settlement_amount_inr"]),
