@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FinanceSummary(BaseModel):
@@ -15,3 +15,6 @@ class FinanceSummary(BaseModel):
     held_payouts: int
     paid_payouts: int
     outstanding_payout_amount: Decimal
+    estimated_settlement_inr: Decimal = Decimal('0.00')
+    actual_settlement_inr: Decimal = Decimal('0.00')
+    currency_totals: list[dict] = Field(default_factory=list)
