@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     CLASS_REMINDER_MINUTES_BEFORE: int = 30
     PURCHASE_EMAILS_ENABLED: bool = False
     PURCHASE_EMAIL_INTERVAL_SECONDS: int = 30
+    # Package discounts and custom quantity limits are server-controlled.
+    PACKAGE_DISCOUNT_PERCENT: float = 25.0
+    PACKAGE_CUSTOM_MIN_CLASSES: int = 25
+    PACKAGE_CUSTOM_MAX_CLASSES: int = 500
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USE_TLS: bool = True
