@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.services import razorpay_service
 from app.services.package_payment_service import activate_package_from_payment
+from app.services.package_order_service import activate_package_order
 
 router = APIRouter()
 
@@ -43,6 +45,38 @@ async def razorpay_package_webhook(
     order_id = payment_entity.get("order_id") or order_entity.get("id")
     provider_payment_id = payment_entity.get("id")
     if not order_id:
+        return {"received": True}
+
+    package_order = db.execute(
+        select(PackageOrder).where(PackageOrder.provider_order_id == order_id).with_for_update()
+    ).scalar_one_or_none()
+    if package_order is not None:
+        if package_order.provider != "razorpay":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment provider mismatch")
+        if event.get("event") == "payment.failed":
+            if package_order.status == "created":
+                package_order.status = "failed"
+                for line in db.scalars(select(Payment).where(Payment.package_order_id == package_order.id)).all():
+                    if line.status != PaymentStatus.paid:
+                        line.status = PaymentStatus.failed
+                db.commit()
+            return {"received": True}
+        order = razorpay_service.fetch_order(order_id)
+        expected_amount = _minor_units(package_order.amount)
+        if order.get("amount") != expected_amount or str(order.get("currency", "")).upper() != package_order.currency.upper():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order amount or currency mismatch")
+        if event.get("event") == "payment.captured":
+            if (payment_entity.get("status") != "captured"
+                or payment_entity.get("amount") != expected_amount
+                or str(payment_entity.get("currency", "")).upper() != package_order.currency.upper()):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay captured payment details do not match")
+            provider_payment_id = payment_entity.get("id")
+        else:
+            if order.get("status") != "paid" or order.get("amount_paid") != expected_amount:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Razorpay order is not fully paid")
+            provider_payment_id = provider_payment_id or order.get("id")
+        activate_package_order(db, order=package_order, provider_payment_id=provider_payment_id)
+        db.commit()
         return {"received": True}
 
     payment = db.execute(
