@@ -20,7 +20,6 @@ class PurchaseEmailDelivery(Base):
         ForeignKey("payments.id", ondelete="RESTRICT"),
         nullable=False,
         unique=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
