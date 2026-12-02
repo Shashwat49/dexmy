@@ -13,7 +13,7 @@ from app.models.package_order import PackageOrder
 from app.models.payment import Payment, PaymentStatus
 from app.models.user import User
 from app.services import razorpay_service, stripe_service
-from app.services.package_payment_service import get_package_plan, validate_package_selection
+from app.services.package_payment_service import activate_package_from_payment, get_package_plan, validate_package_selection
 from app.services.package_pricing_service import calculate_package_pricing
 
 
