@@ -10,8 +10,6 @@ CREATE TABLE IF NOT EXISTS public.package_carts (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS ix_package_carts_owner_id
-    ON public.package_carts(owner_id);
 
 CREATE TABLE IF NOT EXISTS public.package_cart_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
