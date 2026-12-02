@@ -19,12 +19,12 @@ def list_public_packages(db: Session = Depends(get_db)):
     ).scalars().all()
     results = []
     for package in packages:
-        pricing = calculate_package_pricing(package)
+        pricing = calculate_package_pricing(package, settings.PACKAGE_CUSTOM_MIN_CLASSES if package.is_custom else None)
         results.append({
             "id": package.id,
             "name": package.name,
             "description": package.description,
-            "class_count": package.class_count,
+            "class_count": pricing["class_count"],
             "price": package.price,
             "currency": package.currency,
             "is_custom": package.is_custom,
