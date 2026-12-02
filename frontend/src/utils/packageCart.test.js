@@ -77,3 +77,14 @@ test("custom class quantity survives local cart reads and edits", () => withStor
   assert.equal(updated.updated, true);
   assert.equal(readPackageCart()[0].classCount, 75);
 }));
+
+
+
+test("international currency cart items are accepted and remain single-currency", () => withStorage(() => {
+  const added = addPackageToCart({ packageId: "usd-plan", subjectId: 9, currency: "GBP" });
+  assert.equal(added.added, true);
+  assert.equal(readPackageCart()[0].currency, "GBP");
+  const mixed = addPackageToCart({ packageId: "eur-plan", subjectId: 9, currency: "EUR" });
+  assert.equal(mixed.added, false);
+  assert.equal(mixed.reason, "currency");
+}));
