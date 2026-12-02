@@ -102,8 +102,15 @@ def calculate_package_pricing(
             (None, None),
         )
         if settlement_rate is None:
-            settlement_rate, settlement_rate_date = get_fx_rate(target_currency, "INR")
-        estimated_settlement_inr = (payable_amount * settlement_rate).quantize(CENT, rounding=ROUND_HALF_UP)
+            try:
+                settlement_rate, settlement_rate_date = get_fx_rate(target_currency, "INR")
+            except (requests.RequestException, ValueError):
+                # Settlement estimate is informative only; do not block an otherwise valid checkout.
+                settlement_rate, settlement_rate_date = None, None
+        estimated_settlement_inr = (
+            (payable_amount * settlement_rate).quantize(CENT, rounding=ROUND_HALF_UP)
+            if settlement_rate is not None else None
+        )
 
     return {
         "class_count": quantity,
