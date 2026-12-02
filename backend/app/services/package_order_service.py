@@ -99,12 +99,20 @@ def create_package_order(
         select(PackageOrder).where(PackageOrder.idempotency_key == idempotency_key).with_for_update()
     ).scalar_one_or_none()
     if order is not None:
+        stored_signature = sorted(
+            (item.get("package_plan_id"), item.get("selected_subject_id"), item.get("class_count"))
+            for item in (order.pricing_snapshot or {}).get("items", [])
+        )
+        requested_signature = sorted(
+            (str(plan.id), subject_id, pricing["class_count"])
+            for plan, subject_id, pricing in priced_items
+        )
         if (
             order.payer_id != payer.id
             or order.student_id != student_id
             or order.currency != currency
             or order.provider != provider
-            or order.pricing_snapshot != order_snapshot
+            or stored_signature != requested_signature
         ):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This cart checkout key is already associated with a different order")
         if order.status != "created":
