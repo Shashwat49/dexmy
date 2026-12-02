@@ -18,8 +18,6 @@ CREATE TABLE IF NOT EXISTS public.purchase_email_deliveries (
 CREATE INDEX IF NOT EXISTS ix_purchase_email_due
     ON public.purchase_email_deliveries(status, next_attempt_at);
 
-CREATE INDEX IF NOT EXISTS ix_purchase_email_payment_id
-    ON public.purchase_email_deliveries(payment_id);
 
 ALTER TABLE public.purchase_email_deliveries ENABLE ROW LEVEL SECURITY;
 
