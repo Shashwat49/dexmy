@@ -210,6 +210,9 @@ def compile_classroom_notes_pdf(pages: list[dict], student_email: str = "") -> b
             c.translate(image_x, image_y + draw_height)
             c.scale(draw_width / content_width, -draw_height / content_height)
             c.translate(-content_x, -content_y)
+            clip_path = c.beginPath()
+            clip_path.rect(content_x, content_y, content_width, content_height)
+            c.clipPath(clip_path, stroke=0, fill=0)
             for stroke in page.get("strokes") or []:
                 if not isinstance(stroke, dict):
                     continue
