@@ -217,7 +217,10 @@ def end_class_session(session_id: uuid.UUID, db: Session) -> ClassNotes | None:
             changed = _record_unlimited_completion_once(booking, db) or changed
         if changed:
             db.commit()
-        return db.query(ClassNotes).filter(ClassNotes.session_id == session_id).first()
+        existing_notes = db.query(ClassNotes).filter(ClassNotes.session_id == session_id).first()
+        if existing_notes is None and booking is not None and booking.status == BookingStatus.completed:
+            _queue_notes_generation(session_id)
+        return existing_notes
 
     class_session.status = SessionStatus.ended
     class_session.ended_at = datetime.now(timezone.utc)
