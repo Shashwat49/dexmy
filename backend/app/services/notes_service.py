@@ -169,7 +169,136 @@ _DEXMY_LOGO_BASE64 = (
 )
 
 
-def compile_notes_pdf(image_streams: list[io.BytesIO], student_email: str = "") -> bytes:
+
+def compile_classroom_notes_pdf(pages: list[dict], student_email: str = "") -> bytes:
+    """Compile saved page images and canonical whiteboard strokes into a PDF."""
+    import base64
+    import math
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.utils import ImageReader
+
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
+    logo = ImageReader(io.BytesIO(base64.b64decode(_DEXMY_LOGO_BASE64)))
+
+    for page in pages:
+        image_stream = page.get("image_stream")
+        image = ImageReader(image_stream) if image_stream else None
+        if image:
+            img_width, img_height = image.getSize()
+            aspect = img_width / img_height
+            page_aspect = PAGE_WIDTH / PAGE_HEIGHT
+            if aspect > page_aspect:
+                draw_width, draw_height = PAGE_WIDTH, PAGE_WIDTH / aspect
+            else:
+                draw_height, draw_width = PAGE_HEIGHT, PAGE_HEIGHT * aspect
+            image_x = (PAGE_WIDTH - draw_width) / 2
+            image_y = (PAGE_HEIGHT - draw_height) / 2
+            c.drawImage(image, image_x, image_y, width=draw_width, height=draw_height)
+        else:
+            image_x, image_y = 0, 0
+            draw_width, draw_height = PAGE_WIDTH, PAGE_HEIGHT
+            c.setFillColorRGB(1, 1, 1)
+            c.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT, stroke=0, fill=1)
+
+        if page.get("overlay_strokes"):
+            c.saveState()
+            c.translate(image_x, image_y + draw_height)
+            c.scale(draw_width / 1600, -draw_height / 900)
+            for stroke in page.get("strokes") or []:
+                if not isinstance(stroke, dict):
+                    continue
+                points = stroke.get("points") or []
+                if not points:
+                    continue
+                try:
+                    first, last = points[0], points[-1]
+                    x1, y1 = float(first["x"]), float(first["y"])
+                    x2, y2 = float(last["x"]), float(last["y"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                tool = stroke.get("tool")
+                try:
+                    color = HexColor("#ffffff" if tool == "eraser" else (stroke.get("color") or "#111827"))
+                except (ValueError, TypeError):
+                    color = HexColor("#111827")
+                try:
+                    line_width = max(1.0, float(stroke.get("width") or 3))
+                except (TypeError, ValueError):
+                    line_width = 3.0
+                c.setStrokeColor(color)
+                c.setFillColor(color)
+                c.setLineWidth(line_width * (5 if tool == "highlighter" else 1))
+                c.setLineCap(1)
+                c.setLineJoin(1)
+                c.setStrokeAlpha(0.24 if tool == "highlighter" else 1)
+                if tool in ("pen", "highlighter", "eraser"):
+                    valid = []
+                    for point in points:
+                        try:
+                            valid.append((float(point["x"]), float(point["y"])))
+                        except (KeyError, TypeError, ValueError):
+                            continue
+                    if valid:
+                        path = c.beginPath()
+                        path.moveTo(*valid[0])
+                        for px, py in valid[1:]:
+                            path.lineTo(px, py)
+                        c.drawPath(path, stroke=1, fill=0)
+                elif tool in ("line", "arrow"):
+                    c.line(x1, y1, x2, y2)
+                    if tool == "arrow":
+                        angle = math.atan2(y2 - y1, x2 - x1)
+                        head = 16 + line_width * 2
+                        for delta in (-math.pi / 6, math.pi / 6):
+                            c.line(x2, y2, x2 - head * math.cos(angle + delta), y2 - head * math.sin(angle + delta))
+                elif tool == "rect":
+                    c.rect(x1, y1, x2 - x1, y2 - y1, stroke=1, fill=0)
+                elif tool == "circle":
+                    c.circle(x1, y1, math.hypot(x2 - x1, y2 - y1), stroke=1, fill=0)
+                elif tool == "text":
+                    c.setStrokeAlpha(1)
+                    c.saveState()
+                    c.translate(x1, y1)
+                    c.scale(1, -1)
+                    c.setFont("Helvetica", max(18, line_width * 6))
+                    c.drawString(0, 0, str(stroke.get("text") or "Text")[:250])
+                    c.restoreState()
+                elif tool == "sticky":
+                    c.setStrokeAlpha(1)
+                    c.setFillColor(HexColor("#fff7a8"))
+                    c.rect(x1, y1, max(160, x2 - x1), max(100, y2 - y1), stroke=0, fill=1)
+                    c.saveState()
+                    c.translate(x1 + 12, y1 + 28)
+                    c.scale(1, -1)
+                    c.setFillColor(HexColor("#111827"))
+                    c.setFont("Helvetica", 20)
+                    for index, line in enumerate(str(stroke.get("text") or "Note").splitlines()[:20]):
+                        c.drawString(0, -index * 24, line[:45])
+                    c.restoreState()
+            c.restoreState()
+
+        logo_width, logo_height = 68, 30
+        logo_x, logo_y = PAGE_WIDTH - logo_width - 14, PAGE_HEIGHT - logo_height - 12
+        c.setFillColorRGB(1, 1, 1)
+        c.roundRect(logo_x - 5, logo_y - 4, logo_width + 10, logo_height + 8, 4, stroke=0, fill=1)
+        c.drawImage(logo, logo_x, logo_y, width=logo_width, height=logo_height, preserveAspectRatio=True, anchor="c", mask="auto")
+        if student_email:
+            email = student_email.strip()
+            c.setFont("Helvetica", 7.5)
+            email_width = min(c.stringWidth(email, "Helvetica", 7.5), PAGE_WIDTH - 28)
+            box_width = email_width + 12
+            c.setFillColorRGB(1, 1, 1)
+            c.roundRect(PAGE_WIDTH - box_width - 10, 8, box_width, 18, 3, stroke=0, fill=1)
+            c.setFillColorRGB(0.34, 0.40, 0.49)
+            c.drawRightString(PAGE_WIDTH - 16, 13.5, email)
+        c.showPage()
+
+    c.save()
+    buffer.seek(0)
+    return buffer.read()
+
+\ndef compile_notes_pdf(image_streams: list[io.BytesIO], student_email: str = "") -> bytes:
     """Render each whiteboard page and add PDF-only branding without changing source images."""
     import base64
 
