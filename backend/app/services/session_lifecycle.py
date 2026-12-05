@@ -57,7 +57,9 @@ def _generate_notes(session_id: uuid.UUID) -> None:
                     # canonical annotations on top. Whiteboard image captures
                     # already contain the final rendered strokes.
                     overlay_strokes = bool(strokes) and (
-                        not key or (page.page_type == "pdf" and not snapshot_data.get("rendered_image"))
+                        not key
+                        or (page.page_type == "pdf" and not snapshot_data.get("rendered_image"))
+                        or (page.page_type != "pdf" and not (snap and snap.image_url))
                     )
                     page_payloads.append({
                         "image_stream": image_stream,
