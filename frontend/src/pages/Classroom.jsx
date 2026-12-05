@@ -469,7 +469,9 @@ export default function Classroom() {
       pipVisibilityHandlerRef.current = setPipVisibility;
       document.addEventListener("visibilitychange", setPipVisibility);
       syncVideos();
-      setPipVisibility();
+      pipWindow.resizeTo(1, 1);
+      pipDoc.documentElement.style.visibility = "hidden";
+      pipDoc.body.style.visibility = "hidden";
       pipSyncIntervalRef.current = window.setInterval(syncVideos, 350);
       pipWindow.addEventListener("pagehide", () => {
         document.removeEventListener("visibilitychange", setPipVisibility);
