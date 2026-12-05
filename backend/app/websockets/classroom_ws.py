@@ -136,7 +136,7 @@ def _authenticate(token: str | None, db, session_id: uuid.UUID) -> User | None:
 
 
 def _default_student_permissions() -> set[str]:
-    return {"mic", "camera"}
+    return {"mic", "camera", "screen_share"}
 
 
 def _timer_state(room) -> dict:
@@ -202,8 +202,7 @@ def _allowed_sources(room, user_id: uuid.UUID) -> list[int]:
         sources.append(api.TrackSource.CAMERA)
     if "mic" in permissions:
         sources.append(api.TrackSource.MICROPHONE)
-    if "screen_share" in permissions:
-        sources.append(api.TrackSource.SCREEN_SHARE)
+    sources.append(api.TrackSource.SCREEN_SHARE)
     return sources
 
 
@@ -213,7 +212,7 @@ def _permission_payload(room, user_id: uuid.UUID) -> dict[str, bool]:
         "mic": "mic" in permissions,
         "camera": "camera" in permissions,
         "annotate": "annotate" in permissions,
-        "screen_share": "screen_share" in permissions,
+        "screen_share": True,
     }
 
 
@@ -330,10 +329,15 @@ def _restore_student_permissions(session_id: uuid.UUID, student_id: uuid.UUID, d
         if event.permission not in latest:
             latest[event.permission] = event.granted
     for permission, granted in latest.items():
+        # Screen sharing is now self-service for both classroom participants.
+        # Ignore historical teacher-issued grants/revocations.
+        if permission == PermissionType.screen_share:
+            continue
         if granted:
             permissions.add(permission.value)
         else:
             permissions.discard(permission.value)
+    permissions.add("screen_share")
     return permissions
 
 
@@ -1000,44 +1004,15 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
         # Show the grant immediately, but keep screen publishing disabled until
         # persistence and LiveKit's publish-source permission both succeed.
         if permission == PermissionType.screen_share:
-            event = {
+            # Screen sharing is self-service. Ignore legacy teacher-issued
+            # permission changes so they can never revoke a student's capability.
+            room.permissions[key].add("screen_share")
+            await websocket.send_json({
                 "type": "permission_update",
-                "permission": permission.value,
-                "granted": granted,
-                "pending": granted,
-            }
-            for ws in (room.teacher_ws, room.student_ws):
-                if ws:
-                    try:
-                        await ws.send_json(event)
-                    except Exception:
-                        pass
-            try:
-                db.add(PermissionEvent(session_id=session_id, target_user_id=target_user_id, permission=permission, granted=granted, granted_by=user.id))
-                db.commit()
-            except Exception:
-                db.rollback()
-                room.permissions[key] = previous_permissions
-                rollback_event = {
-                    "type": "permission_update",
-                    "permission": permission.value,
-                    "granted": permission.value in previous_permissions,
-                    "pending": False,
-                }
-                for ws in (room.teacher_ws, room.student_ws):
-                    if ws:
-                        try:
-                            await ws.send_json(rollback_event)
-                        except Exception:
-                            pass
-                await websocket.send_json({
-                    "type": "permission_sync_failed",
-                    "permission": permission.value,
-                    "granted": granted,
-                    "reason": "Could not save the permission change. Please try again.",
-                })
-                return
-            asyncio.create_task(_finish_screen_share_permission_change(class_session, target_user_id, room, session_id, user.id, granted))
+                "permission": "screen_share",
+                "granted": True,
+                "pending": False,
+            })
             return
 
         if permission != PermissionType.annotate:
