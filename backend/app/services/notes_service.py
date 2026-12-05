@@ -194,17 +194,22 @@ def compile_classroom_notes_pdf(pages: list[dict], student_email: str = "") -> b
                 draw_height, draw_width = PAGE_HEIGHT, PAGE_HEIGHT * aspect
             image_x = (PAGE_WIDTH - draw_width) / 2
             image_y = (PAGE_HEIGHT - draw_height) / 2
+            fit_scale = min(1600 / img_width, 900 / img_height)
+            content_width, content_height = img_width * fit_scale, img_height * fit_scale
+            content_x, content_y = (1600 - content_width) / 2, (900 - content_height) / 2
             c.drawImage(image, image_x, image_y, width=draw_width, height=draw_height)
         else:
             image_x, image_y = 0, 0
             draw_width, draw_height = PAGE_WIDTH, PAGE_HEIGHT
+            content_x, content_y, content_width, content_height = 0, 0, 1600, 900
             c.setFillColorRGB(1, 1, 1)
             c.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT, stroke=0, fill=1)
 
         if page.get("overlay_strokes"):
             c.saveState()
             c.translate(image_x, image_y + draw_height)
-            c.scale(draw_width / 1600, -draw_height / 900)
+            c.scale(draw_width / content_width, -draw_height / content_height)
+            c.translate(-content_x, -content_y)
             for stroke in page.get("strokes") or []:
                 if not isinstance(stroke, dict):
                     continue
