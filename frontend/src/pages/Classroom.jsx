@@ -328,6 +328,9 @@ export default function Classroom() {
   const [mic, setMic] = useState(false), [camera, setCamera] = useState(false), [screen, setScreen] = useState(false), [remoteScreen, setRemoteScreen] = useState(false), [studentId, setStudentId] = useState(null), [peerName, setPeerName] = useState("");
   const [floatingPosition, setFloatingPosition] = useState({ right: 20, top: 76 });
   const floatingDragRef = useRef(null);
+  const pipWindowRef = useRef(null);
+  const pipSyncIntervalRef = useRef(null);
+  const [pipOpen, setPipOpen] = useState(false);
   const [permissions, setPermissions] = useState({ mic: true, camera: true, annotate: false, screen_share: true }), [ending, setEnding] = useState(false), [notesUrl, setNotesUrl] = useState(null), [timer, setTimer] = useState(null), [deadline, setDeadline] = useState(null), [timerRunning, setTimerRunning] = useState(false), [extensionUsed, setExtensionUsed] = useState(false);
   const permissionsRef = useRef(permissions);
   permissionsRef.current = permissions;
@@ -351,6 +354,77 @@ export default function Classroom() {
     });
   };
   const stopFloatingDrag = () => { floatingDragRef.current = null; };
+
+  // Document Picture-in-Picture keeps the classroom call in an always-on-top
+  // mini-window while the user changes tabs or switches desktop windows.
+  const openClassroomPictureInPicture = async () => {
+    if (pipWindowRef.current && !pipWindowRef.current.closed) {
+      pipWindowRef.current.focus();
+      return;
+    }
+    if (!("documentPictureInPicture" in window) || !window.documentPictureInPicture?.requestWindow) {
+      window.alert("Floating classroom video across tabs requires the latest Google Chrome or Microsoft Edge on desktop.");
+      return;
+    }
+    try {
+      const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 460 });
+      pipWindowRef.current = pipWindow;
+      const pipDoc = pipWindow.document;
+      pipDoc.documentElement.style.cssText = "height:100%;background:#080d18;";
+      pipDoc.body.style.cssText = "margin:0;padding:12px;box-sizing:border-box;height:100%;background:#080d18;color:#fff;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:10px;";
+      const heading = pipDoc.createElement("div");
+      heading.textContent = "Dexmy Classroom";
+      heading.style.cssText = "font-weight:700;font-size:14px;padding:2px 2px 4px;";
+      pipDoc.body.appendChild(heading);
+      const createTile = (id, label) => {
+        const tile = pipDoc.createElement("section");
+        tile.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid #334155;border-radius:12px;overflow:hidden;background:#000;";
+        const video = pipDoc.createElement("video");
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        video.style.cssText = "width:100%;height:100%;object-fit:contain;background:#000;";
+        video.dataset.dexmyPipSource = id;
+        const caption = pipDoc.createElement("div");
+        caption.textContent = label;
+        caption.style.cssText = "position:absolute;left:8px;bottom:8px;padding:4px 7px;border-radius:6px;background:#000b;color:#fff;font-size:11px;";
+        tile.append(video, caption);
+        pipDoc.body.appendChild(tile);
+      };
+      createTile("local-video", isTeacher ? localVideoName : remoteVideoName);
+      createTile("remote-video", isTeacher ? remoteVideoName : localVideoName);
+      const syncVideos = () => {
+        if (!pipWindowRef.current || pipWindowRef.current.closed) return;
+        pipDoc.querySelectorAll("video[data-dexmy-pip-source]").forEach((pipVideo) => {
+          const source = document.getElementById(pipVideo.dataset.dexmyPipSource)?.querySelector("video");
+          const stream = source?.srcObject || null;
+          if (pipVideo.srcObject !== stream) {
+            pipVideo.srcObject = stream;
+            if (stream) pipVideo.play().catch(() => {});
+            else pipVideo.pause();
+          }
+          const caption = pipVideo.parentElement?.querySelector("div");
+          if (caption) caption.textContent = source?.srcObject ? (pipVideo.dataset.dexmyPipSource === "local-video" ? (isTeacher ? localVideoName : remoteVideoName) : (isTeacher ? remoteVideoName : localVideoName)) : "Waiting for participant…";
+        });
+      };
+      syncVideos();
+      pipSyncIntervalRef.current = window.setInterval(syncVideos, 350);
+      pipWindow.addEventListener("pagehide", () => {
+        if (pipSyncIntervalRef.current) window.clearInterval(pipSyncIntervalRef.current);
+        pipSyncIntervalRef.current = null;
+        pipWindowRef.current = null;
+        setPipOpen(false);
+      }, { once: true });
+      setPipOpen(true);
+    } catch (error) {
+      console.error("[Dexmy PiP] Unable to open floating classroom window", error);
+      window.alert("Dexmy could not open the floating classroom window. Please allow pop-up/Picture-in-Picture access and try again.");
+    }
+  };
+  useEffect(() => () => {
+    if (pipSyncIntervalRef.current) window.clearInterval(pipSyncIntervalRef.current);
+    if (pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close();
+  }, []);
   useEffect(() => { let cancelled = false; const prepareDevices = async () => { try { let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { setDeviceError(error?.message || "Allow camera and microphone access to choose devices."); } const devices = await navigator.mediaDevices.enumerateDevices(); if (cancelled) { stream?.getTracks().forEach((track) => track.stop()); return; } const cameras = devices.filter((device) => device.kind === "videoinput"); const microphones = devices.filter((device) => device.kind === "audioinput"); setCameraDevices(cameras); setMicrophoneDevices(microphones); setSelectedCameraId((current) => current || cameras[0]?.deviceId || ""); setSelectedMicrophoneId((current) => current || microphones[0]?.deviceId || ""); } catch (error) { if (!cancelled) setDeviceError(error?.message || "Unable to list media devices."); } }; prepareDevices(); return () => { cancelled = true; previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; }; }, []);
   useEffect(() => { if (hasEntered || (!selectedCameraId && !selectedMicrophoneId)) return; let cancelled = false; let stream; const updatePreview = async () => { try { stream = await navigator.mediaDevices.getUserMedia({ video: selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true, audio: selectedMicrophoneId ? { deviceId: { exact: selectedMicrophoneId } } : true }); if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; } previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { if (!cancelled) setDeviceError(error?.message || "Could not preview the selected devices."); } }; updatePreview(); return () => { cancelled = true; if (stream) stream.getTracks().forEach((track) => track.stop()); }; }, [selectedCameraId, selectedMicrophoneId, hasEntered]);
   const enterClassroom = () => { previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; setHasEntered(true); };
@@ -2197,7 +2271,7 @@ export default function Classroom() {
       <aside className="classroom-side-panel border-l border-white/10 bg-[#0f172a]">
         <div className="classroom-video-stack" style={screenShareActive ? { position: "fixed", top: floatingPosition.top, right: floatingPosition.right, width: 340, height: 430, zIndex: 160, resize: "both", overflow: "auto", maxHeight: "72vh", minWidth: 260, minHeight: 170, padding: 10, borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(10,16,30,.96)", boxShadow: "0 18px 50px rgba(0,0,0,.55)" } : undefined}>
           {screenShareActive && <div className="classroom-floating-call-handle" onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={stopFloatingDrag} onPointerCancel={stopFloatingDrag} title="Drag to move video controls">
-            <span>Dexmy call</span><span className="classroom-floating-call-hint">Move window</span>
+            <span>Dexmy call</span><div className="flex items-center gap-2"><span className="classroom-floating-call-hint">Move window</span><button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={openClassroomPictureInPicture} className="rounded-md border border-white/20 bg-white/10 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/20" title="Keep classroom videos visible over other tabs and windows">{pipOpen ? "PiP open" : "Pop out"}</button></div>
           </div>}
           <div className="classroom-video">
             <span className="classroom-video-name">{isTeacher ? localVideoName : remoteVideoName}</span>
