@@ -13,11 +13,10 @@ def create_join_token(
     publish_sources: list[str] | None = None,
     can_publish_data: bool = True,
 ) -> str:
-    """Create a short-lived, least-privilege classroom token.
+    """Create a short-lived classroom token with role-appropriate publish sources.
 
-    ``can_publish_sources`` is enforced by LiveKit itself. This is important for
-    classroom moderation: a student can initially publish camera/microphone but
-    cannot publish screen-share unless the teacher explicitly grants it.
+    Student tokens include camera, microphone and screen-share sources; screen
+    sharing is self-service and does not depend on a teacher-issued permission.
     """
     token = (
         api.AccessToken(settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET)

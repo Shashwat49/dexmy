@@ -136,7 +136,7 @@ def _authenticate(token: str | None, db, session_id: uuid.UUID) -> User | None:
 
 
 def _default_student_permissions() -> set[str]:
-    return {"mic", "camera"}
+    return {"mic", "camera", "screen_share"}
 
 
 def _timer_state(room) -> dict:
@@ -202,8 +202,7 @@ def _allowed_sources(room, user_id: uuid.UUID) -> list[int]:
         sources.append(api.TrackSource.CAMERA)
     if "mic" in permissions:
         sources.append(api.TrackSource.MICROPHONE)
-    if "screen_share" in permissions:
-        sources.append(api.TrackSource.SCREEN_SHARE)
+    sources.append(api.TrackSource.SCREEN_SHARE)
     return sources
 
 
@@ -213,7 +212,7 @@ def _permission_payload(room, user_id: uuid.UUID) -> dict[str, bool]:
         "mic": "mic" in permissions,
         "camera": "camera" in permissions,
         "annotate": "annotate" in permissions,
-        "screen_share": "screen_share" in permissions,
+        "screen_share": True,
     }
 
 
@@ -330,10 +329,15 @@ def _restore_student_permissions(session_id: uuid.UUID, student_id: uuid.UUID, d
         if event.permission not in latest:
             latest[event.permission] = event.granted
     for permission, granted in latest.items():
+        # Screen sharing is now self-service for both classroom participants.
+        # Ignore historical teacher-issued grants/revocations.
+        if permission == PermissionType.screen_share:
+            continue
         if granted:
             permissions.add(permission.value)
         else:
             permissions.discard(permission.value)
+    permissions.add("screen_share")
     return permissions
 
 
@@ -1000,44 +1004,15 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
         # Show the grant immediately, but keep screen publishing disabled until
         # persistence and LiveKit's publish-source permission both succeed.
         if permission == PermissionType.screen_share:
-            event = {
+            # Screen sharing is self-service. Ignore legacy teacher-issued
+            # permission changes so they can never revoke a student's capability.
+            room.permissions[key].add("screen_share")
+            await websocket.send_json({
                 "type": "permission_update",
-                "permission": permission.value,
-                "granted": granted,
-                "pending": granted,
-            }
-            for ws in (room.teacher_ws, room.student_ws):
-                if ws:
-                    try:
-                        await ws.send_json(event)
-                    except Exception:
-                        pass
-            try:
-                db.add(PermissionEvent(session_id=session_id, target_user_id=target_user_id, permission=permission, granted=granted, granted_by=user.id))
-                db.commit()
-            except Exception:
-                db.rollback()
-                room.permissions[key] = previous_permissions
-                rollback_event = {
-                    "type": "permission_update",
-                    "permission": permission.value,
-                    "granted": permission.value in previous_permissions,
-                    "pending": False,
-                }
-                for ws in (room.teacher_ws, room.student_ws):
-                    if ws:
-                        try:
-                            await ws.send_json(rollback_event)
-                        except Exception:
-                            pass
-                await websocket.send_json({
-                    "type": "permission_sync_failed",
-                    "permission": permission.value,
-                    "granted": granted,
-                    "reason": "Could not save the permission change. Please try again.",
-                })
-                return
-            asyncio.create_task(_finish_screen_share_permission_change(class_session, target_user_id, room, session_id, user.id, granted))
+                "permission": "screen_share",
+                "granted": True,
+                "pending": False,
+            })
             return
 
         if permission != PermissionType.annotate:
@@ -1114,7 +1089,7 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             desc(WhiteboardSnapshot.created_at),
             desc(WhiteboardSnapshot.id),
         ).first()
-        image_url=existing.image_url if existing else page.image_url
+        image_url=(existing.image_url if existing and existing.image_url else page.image_url)
         if page.page_type == "pdf":
             # PDF page.image_url must remain the original stored PDF-page image;
             # canvas snapshots contain annotations only and must never replace it.
@@ -1126,10 +1101,17 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             image_url=(original.image_url if original else None) or page.image_url
         elif data.get("image_base64"):
             image_url=save_base64_file(data["image_base64"],f"wb_{session_id}_p{page.id}","png")
-            page.image_url=image_url
+            if page.page_type != "pdf":
+                page.image_url=image_url
+        if data.get("image_base64") and page.page_type == "pdf":
+            # Keep the original PDF page as the classroom background, while
+            # storing the fully rendered page (including annotations) for notes.
+            image_url=save_base64_file(data["image_base64"],f"wb_{session_id}_p{page.id}_rendered","png")
         snapshot_data = data.get("canvas_json") or {}
         if not isinstance(snapshot_data, dict):
             snapshot_data = {}
+        if data.get("image_base64"):
+            snapshot_data["rendered_image"] = True
         # Snapshot messages contain a client-side canvas copy and can race
         # with reliable stroke commits. Merge the complete page history so a
         # student's partial/stale snapshot cannot erase the teacher's strokes.
@@ -1205,7 +1187,7 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             snapshot_data["revision"] = 1
         db.add(WhiteboardSnapshot(session_id=session_id,snapshot_data=snapshot_data,image_url=image_url,page_number=page_number,page_id=page.id))
         db.commit()
-        await websocket.send_json({"type":"snapshot_saved","page_number":page_number,"page_id":str(page.id)})
+        await websocket.send_json({"type":"snapshot_saved","page_number":page_number,"page_id":str(page.id),"request_id":data.get("request_id")})
     elif msg_type == "remove_pdf" and is_teacher:
         snapshots = db.query(WhiteboardSnapshot).filter(WhiteboardSnapshot.session_id == session_id).all()
         for snapshot in snapshots:

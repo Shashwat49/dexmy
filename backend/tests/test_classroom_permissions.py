@@ -27,7 +27,7 @@ def test_livekit_permission_uses_track_source_enum_values():
     ]
 
 
-def test_livekit_permission_omits_revoked_screen_share_source():
+def test_students_can_always_publish_screen_share_without_teacher_grant():
     student_id = uuid.uuid4()
     room = SimpleNamespace(permissions={
         str(student_id): {"camera", "mic"},
@@ -35,4 +35,8 @@ def test_livekit_permission_omits_revoked_screen_share_source():
 
     sources = _allowed_sources(room, student_id)
 
-    assert sources == [api.TrackSource.CAMERA, api.TrackSource.MICROPHONE]
+    assert sources == [
+        api.TrackSource.CAMERA,
+        api.TrackSource.MICROPHONE,
+        api.TrackSource.SCREEN_SHARE,
+    ]

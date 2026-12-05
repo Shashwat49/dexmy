@@ -167,7 +167,10 @@ export default function MyNotes() {
         </div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-          {classes.map(({ booking, notes, available }) => (
+          {classes.map(({ booking, session, notes, available }) => {
+            const sessionEnded = ["ended", "completed"].includes(String(session?.status || "").toLowerCase());
+            const generating = !available && !!session && (sessionEnded || booking.status === "completed");
+            return (
             <div key={booking.id} className="rounded-xl border border-chalk-faint bg-panel p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -188,10 +191,10 @@ export default function MyNotes() {
                 disabled={!available}
                 className="mt-5 w-full rounded-lg bg-brand-gold px-4 py-2.5 text-sm font-bold text-[#2C1E04] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {available ? "View notes" : "Notes not available yet"}
+                {available ? "View notes" : generating ? "Generating notes…" : "Notes not available yet"}
               </button>
             </div>
-          ))}
+          ); })}
         </div>
       )}
     </div>

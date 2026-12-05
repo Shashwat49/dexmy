@@ -61,7 +61,7 @@ def get_join_token(payload: JoinTokenRequest, current_user: User = Depends(get_c
     is_teacher = current_user.id == booking.teacher_id
     is_student = current_user.id == booking.student_id
     if not (is_teacher or is_student): raise HTTPException(status_code=403, detail="You are not part of this classroom")
-    sources = None if is_teacher else _student_publish_sources(payload.session_id, current_user.id, db)
+    sources = None if is_teacher else ["camera", "microphone", "screen_share"]
     token = create_join_token(room_name=session.livekit_room_name, identity=str(current_user.id), name=current_user.full_name, can_publish=is_teacher or bool(sources), publish_sources=sources, can_publish_data=True)
     return JoinTokenResponse(livekit_token=token, livekit_url=settings.LIVEKIT_URL, room_name=session.livekit_room_name)
 

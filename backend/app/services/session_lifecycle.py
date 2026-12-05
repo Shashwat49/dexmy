@@ -14,7 +14,7 @@ from app.models.classroom import ClassSession, SessionStatus
 from app.models.classroom_content import ClassNotes, WhiteboardSnapshot, ClassroomPage
 from app.models.package import PackageCreditLedger, StudentPackage
 from app.models.user import User
-from app.services.notes_service import compile_notes_pdf
+from app.services.notes_service import compile_classroom_notes_pdf
 from app.services.storage_service import download_bytes, save_bytes_file
 
 logger = logging.getLogger(__name__)
@@ -41,33 +41,47 @@ def _generate_notes(session_id: uuid.UUID) -> None:
                 pages = db.query(ClassroomPage).filter(
                     ClassroomPage.session_id == session_id
                 ).order_by(ClassroomPage.position.asc()).all()
-                image_keys = []
+                page_payloads = []
                 for page in pages:
                     snap = db.query(WhiteboardSnapshot).filter(
                         WhiteboardSnapshot.session_id == session_id,
                         WhiteboardSnapshot.page_id == page.id,
-                    ).order_by(WhiteboardSnapshot.created_at.desc()).first()
+                    ).order_by(WhiteboardSnapshot.created_at.desc(), WhiteboardSnapshot.id.desc()).first()
+                    snapshot_data = snap.snapshot_data if snap and isinstance(snap.snapshot_data, dict) else {}
+                    strokes = snapshot_data.get("strokes") if isinstance(snapshot_data.get("strokes"), list) else []
                     key = snap.image_url if snap and snap.image_url else page.image_url
-                    if key and key not in image_keys:
-                        image_keys.append(key)
+                    if not key and not strokes:
+                        continue
+                    image_stream = io.BytesIO(download_bytes(key)) if key else None
+                    # PDF slide images are original backgrounds, so draw their
+                    # canonical annotations on top. Whiteboard image captures
+                    # already contain the final rendered strokes.
+                    overlay_strokes = bool(strokes) and (
+                        not key
+                        or (page.page_type == "pdf" and not snapshot_data.get("rendered_image"))
+                        or (page.page_type != "pdf" and not (snap and snap.image_url))
+                    )
+                    page_payloads.append({
+                        "image_stream": image_stream,
+                        "strokes": strokes,
+                        "overlay_strokes": overlay_strokes,
+                    })
 
-                if image_keys:
+                if page_payloads:
                     booking_id = db.query(ClassSession.booking_id).filter(
                         ClassSession.id == session_id
                     ).scalar()
                     booking = db.get(Booking, booking_id) if booking_id else None
                     student = db.get(User, booking.student_id) if booking else None
                     # Only the student's account email is eligible for PDF branding.
-                    # Never query or render the teacher's email here.
                     student_email = student.email if student and student.email else ""
-                    image_streams = [io.BytesIO(download_bytes(key)) for key in image_keys]
-                    pdf_bytes = compile_notes_pdf(image_streams, student_email=student_email)
+                    pdf_bytes = compile_classroom_notes_pdf(page_payloads, student_email=student_email)
                     if not pdf_bytes or not pdf_bytes.startswith(b"%PDF"):
                         raise RuntimeError("PDF renderer returned an invalid PDF")
                     pdf_key = save_bytes_file(pdf_bytes, f"notes_{session_id}", "pdf")
                     db.add(ClassNotes(session_id=session_id, pdf_url=pdf_key))
                     db.commit()
-                    logger.info("Generated class notes PDF for session %s (%s pages)", session_key, len(image_keys))
+                    logger.info("Generated class notes PDF for session %s (%s pages)", session_key, len(page_payloads))
                     return
 
                 logger.warning("No saved whiteboard images yet for session %s; retrying", session_key)
@@ -205,7 +219,10 @@ def end_class_session(session_id: uuid.UUID, db: Session) -> ClassNotes | None:
             changed = _record_unlimited_completion_once(booking, db) or changed
         if changed:
             db.commit()
-        return db.query(ClassNotes).filter(ClassNotes.session_id == session_id).first()
+        existing_notes = db.query(ClassNotes).filter(ClassNotes.session_id == session_id).first()
+        if existing_notes is None and booking is not None and booking.status == BookingStatus.completed:
+            _queue_notes_generation(session_id)
+        return existing_notes
 
     class_session.status = SessionStatus.ended
     class_session.ended_at = datetime.now(timezone.utc)
