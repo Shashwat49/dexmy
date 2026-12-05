@@ -98,3 +98,5 @@
   }
 }
 
+
+.dexmy-classroom-shell .classroom-floating-call-handle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;padding:2px 5px 8px;color:#f8fafc;font-size:12px;font-weight:700;cursor:move;touch-action:none;user-select:none}.dexmy-classroom-shell .classroom-floating-call-hint{font-size:10px;font-weight:500;color:#94a3b8}.dexmy-classroom-shell .classroom-video-stack[style*="position: fixed"]{gap:8px}.dexmy-classroom-shell .classroom-video-stack[style*="position: fixed"] .classroom-video{width:100%;max-width:none;flex:0 0 auto}
