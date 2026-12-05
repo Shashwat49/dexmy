@@ -297,6 +297,8 @@ export default function Classroom() {
   const whiteboardSentOnSocketRef = useRef(new Set());
   const whiteboardInFlightActionRef = useRef(null);
   const whiteboardAckTimerRef = useRef(null);
+  const snapshotSavedWaitersRef = useRef(new Map());
+  const pendingSnapshotPromisesRef = useRef([]);
   // Track local edits so a delayed acknowledgement cannot roll a newer drag back.
   const localStrokeEditGenerationRef = useRef(new Map());
   const whiteboardActionEditVersionRef = useRef(new Map());
@@ -543,11 +545,44 @@ export default function Classroom() {
         type: "save_snapshot",
         page_number: pageNumber,
         canvas_json: { strokes: (strokesByPageRef.current.get(pageId) || []).map((stroke) => ({ ...stroke })) },
+        image_base64: canvasRef.current?.toDataURL("image/png"),
         page_id: pageId,
       });
     }, 500);
   }, [send, currentPageId]);
-  const saveSnapshotNow = useCallback((pageNumber) => { clearTimeout(snapshotTimerRef.current); const imageBase64 = canvasRef.current?.toDataURL("image/png"); send({ type: "save_snapshot", page_number: pageNumber, canvas_json: { strokes: strokesFor(pageNumber).map((s) => ({ ...s })) }, image_base64: imageBase64, page_id: currentPageId(pageNumber) }); }, [send, strokesFor, currentPageId]);
+  const saveSnapshotNow = useCallback((pageNumber) => {
+    clearTimeout(snapshotTimerRef.current);
+    const requestId = newId();
+    let resolveAck;
+    const acknowledgement = new Promise((resolve) => { resolveAck = resolve; });
+    const timeout = setTimeout(() => {
+      snapshotSavedWaitersRef.current.delete(requestId);
+      resolveAck(false);
+    }, 4000);
+    snapshotSavedWaitersRef.current.set(requestId, (saved) => {
+      clearTimeout(timeout);
+      snapshotSavedWaitersRef.current.delete(requestId);
+      resolveAck(saved);
+    });
+    const sent = send({
+      type: "save_snapshot",
+      request_id: requestId,
+      page_number: pageNumber,
+      canvas_json: { strokes: strokesFor(pageNumber).map((stroke) => ({ ...stroke })) },
+      image_base64: canvasRef.current?.toDataURL("image/png"),
+      page_id: currentPageId(pageNumber),
+    });
+    if (!sent) {
+      clearTimeout(timeout);
+      snapshotSavedWaitersRef.current.delete(requestId);
+      resolveAck(false);
+    }
+    pendingSnapshotPromisesRef.current.push(acknowledgement);
+    acknowledgement.then(() => {
+      pendingSnapshotPromisesRef.current = pendingSnapshotPromisesRef.current.filter((item) => item !== acknowledgement);
+    });
+    return acknowledgement;
+  }, [send, strokesFor, currentPageId]);
   // Send transient strokes directly over LiveKit to avoid WebSocket/database
   // traffic delaying the live preview. Final edits still commit over the WebSocket.
   const publishLive = useCallback((stroke, points, pageNumber, final = false, replace = false, pageId = null) => {
@@ -1040,6 +1075,11 @@ export default function Classroom() {
       nextSocket.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         if (msg.type === "heartbeat") return;
+        if (msg.type === "snapshot_saved") {
+          const resolve = msg.request_id ? snapshotSavedWaitersRef.current.get(msg.request_id) : null;
+          if (resolve) resolve(true);
+          return;
+        }
         if (msg.type === "whiteboard_event_ack") {
           const actionId = msg.action_id;
           const actionEdit = actionId ? whiteboardActionEditVersionRef.current.get(actionId) : null;
@@ -2095,6 +2135,10 @@ export default function Classroom() {
     setConfirmEnd(false);
     setEnding(true);
     try {
+      // Flush any page snapshots queued while navigating slides, then persist
+      // the currently visible page before asking the backend to generate notes.
+      await Promise.all([...pendingSnapshotPromisesRef.current]);
+      await saveSnapshotNow(slideRef.current);
       const { data } = await api.post(`/classroom/sessions/${sessionId}/end`);
       classFinalizedRef.current = true;
       if (data?.reason === "student_no_show") {
