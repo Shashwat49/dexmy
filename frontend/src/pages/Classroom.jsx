@@ -536,6 +536,15 @@ export default function Classroom() {
     const id = requestAnimationFrame(() => { redraw(); });
     return () => cancelAnimationFrame(id);
   }, [screen, redraw]);
+  const captureCanvasImage = () => {
+    try {
+      return canvasRef.current?.toDataURL("image/png") || undefined;
+    } catch {
+      // Cross-origin PDF backgrounds can taint the canvas. In that case the
+      // backend still compiles the original PDF page with canonical stroke JSON.
+      return undefined;
+    }
+  };
   const saveSnapshot = useCallback((requestedPageNumber, requestedPageId) => {
     clearTimeout(snapshotTimerRef.current);
     snapshotTimerRef.current = setTimeout(() => {
@@ -545,7 +554,7 @@ export default function Classroom() {
         type: "save_snapshot",
         page_number: pageNumber,
         canvas_json: { strokes: (strokesByPageRef.current.get(pageId) || []).map((stroke) => ({ ...stroke })) },
-        image_base64: canvasRef.current?.toDataURL("image/png"),
+        image_base64: captureCanvasImage(),
         page_id: pageId,
       });
     }, 500);
@@ -569,7 +578,7 @@ export default function Classroom() {
       request_id: requestId,
       page_number: pageNumber,
       canvas_json: { strokes: strokesFor(pageNumber).map((stroke) => ({ ...stroke })) },
-      image_base64: canvasRef.current?.toDataURL("image/png"),
+      image_base64: captureCanvasImage(),
       page_id: currentPageId(pageNumber),
     });
     if (!sent) {
