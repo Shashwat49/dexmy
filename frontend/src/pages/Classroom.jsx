@@ -331,7 +331,6 @@ export default function Classroom() {
   const pipWindowRef = useRef(null);
   const pipSyncIntervalRef = useRef(null);
   const pipVisibilityHandlerRef = useRef(null);
-  const pipPreparingRef = useRef(false);
   const [pipOpen, setPipOpen] = useState(false);
   const screenStateRef = useRef(false);
   screenStateRef.current = screen;
@@ -362,14 +361,14 @@ export default function Classroom() {
   // Prepare the browser PiP window from the screen-share click (a user gesture is
   // required by Chromium). Keep it minimized while the classroom tab is active.
   const openClassroomPictureInPicture = async () => {
-    if (!screen && !pipPreparingRef.current) return;
+    if (!screenStateRef.current || document.visibilityState !== "hidden") return;
     if (pipWindowRef.current && !pipWindowRef.current.closed) return;
     if (!window.documentPictureInPicture?.requestWindow) {
       setNotice("Automatic floating video requires the latest desktop Google Chrome or Microsoft Edge.");
       return;
     }
     try {
-      const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 1, height: 1 });
+      const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 460 });
       pipWindowRef.current = pipWindow;
       const pipDoc = pipWindow.document;
       pipDoc.documentElement.style.cssText = "height:100%;background:#080d18;";
@@ -417,11 +416,9 @@ export default function Classroom() {
       pipDoc.body.appendChild(pipAudio);
 
       const setPipVisibility = () => {
-        const visible = document.visibilityState === "hidden" && screenStateRef.current;
-        if (!pipWindowRef.current || pipWindowRef.current.closed) return;
-        pipWindow.resizeTo(visible ? 360 : 1, visible ? 460 : 1);
-        pipDoc.body.style.visibility = visible ? "visible" : "hidden";
-        pipDoc.documentElement.style.background = visible ? "#080d18" : "transparent";
+        if (document.visibilityState === "visible" && pipWindowRef.current && !pipWindowRef.current.closed) {
+          pipWindowRef.current.close();
+        }
       };
       const syncVideos = () => {
         if (!pipWindowRef.current || pipWindowRef.current.closed) return;
@@ -473,6 +470,26 @@ export default function Classroom() {
       setNotice("Dexmy could not prepare the floating classroom window. Please allow Picture-in-Picture access and try again.");
     }
   };
+  // Browser-initiated Auto PiP opens the conference window on tab occlusion.
+  // This requires a supported Chromium version and the site's Auto PiP permission.
+  useEffect(() => {
+    if (!screen || !hasEntered || !navigator.mediaSession?.setActionHandler) return undefined;
+    const handleAutoPictureInPicture = (details) => {
+      const reason = details?.reason || details?.enterPictureInPictureReason;
+      if (document.visibilityState !== "hidden" || !screenStateRef.current) return;
+      if (reason && reason !== "contentoccluded" && reason !== "useraction") return;
+      void openClassroomPictureInPicture();
+    };
+    try {
+      navigator.mediaSession.setActionHandler("enterpictureinpicture", handleAutoPictureInPicture);
+    } catch (error) {
+      console.info("[Dexmy PiP] Automatic PiP is not available in this browser", error);
+    }
+    return () => {
+      try { navigator.mediaSession.setActionHandler("enterpictureinpicture", null); } catch { }
+      if (pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close();
+    };
+  }, [screen, hasEntered]);
   useEffect(() => { let cancelled = false; const prepareDevices = async () => { try { let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { setDeviceError(error?.message || "Allow camera and microphone access to choose devices."); } const devices = await navigator.mediaDevices.enumerateDevices(); if (cancelled) { stream?.getTracks().forEach((track) => track.stop()); return; } const cameras = devices.filter((device) => device.kind === "videoinput"); const microphones = devices.filter((device) => device.kind === "audioinput"); setCameraDevices(cameras); setMicrophoneDevices(microphones); setSelectedCameraId((current) => current || cameras[0]?.deviceId || ""); setSelectedMicrophoneId((current) => current || microphones[0]?.deviceId || ""); } catch (error) { if (!cancelled) setDeviceError(error?.message || "Unable to list media devices."); } }; prepareDevices(); return () => { cancelled = true; previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; }; }, []);
   useEffect(() => { if (hasEntered || (!selectedCameraId && !selectedMicrophoneId)) return; let cancelled = false; let stream; const updatePreview = async () => { try { stream = await navigator.mediaDevices.getUserMedia({ video: selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true, audio: selectedMicrophoneId ? { deviceId: { exact: selectedMicrophoneId } } : true }); if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; } previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { if (!cancelled) setDeviceError(error?.message || "Could not preview the selected devices."); } }; updatePreview(); return () => { cancelled = true; if (stream) stream.getTracks().forEach((track) => track.stop()); }; }, [selectedCameraId, selectedMicrophoneId, hasEntered]);
   const enterClassroom = () => { previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; setHasEntered(true); };
@@ -1162,7 +1179,7 @@ export default function Classroom() {
     }
   };
   const isChatImage = (fileName = "") => /\.(apng|avif|gif|jpe?g|png|webp|bmp|svg)$/i.test(fileName.split("?")[0]);
-  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); if (kind === "screen") { const current = participant.getTrackPublication?.(Track.Source.ScreenShare); const enabling = !(current?.track && !current.isMuted); if (enabling) { pipPreparingRef.current = true; void openClassroomPictureInPicture(); } } mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); screenStateRef.current = next; pipPreparingRef.current = false; if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { pipPreparingRef.current = false; if (kind === "screen" && pipWindowRef.current && !pipWindowRef.current.closed && !screen) pipWindowRef.current.close(); if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
+  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); if (kind === "screen") { const current = participant.getTrackPublication?.(Track.Source.ScreenShare); const enabling = !(current?.track && !current.isMuted);  } mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); screenStateRef.current = next; if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { if (kind === "screen" && pipWindowRef.current && !pipWindowRef.current.closed && !screenStateRef.current) pipWindowRef.current.close(); if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
   useEffect(() => {
     if (!hasEntered || !sessionId || !user || !wsUrl) return;
     disposedRef.current = false;
@@ -2314,7 +2331,7 @@ export default function Classroom() {
       <aside className="classroom-side-panel border-l border-white/10 bg-[#0f172a]">
         <div className="classroom-video-stack" style={screenShareActive ? { position: "fixed", top: floatingPosition.top, right: floatingPosition.right, width: 340, height: 430, zIndex: 160, resize: "both", overflow: "auto", maxHeight: "72vh", minWidth: 260, minHeight: 170, padding: 10, borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(10,16,30,.96)", boxShadow: "0 18px 50px rgba(0,0,0,.55)" } : undefined}>
           {screenShareActive && <div className="classroom-floating-call-handle" onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={stopFloatingDrag} onPointerCancel={stopFloatingDrag} title="Drag to move video controls">
-            <span>Dexmy call</span><div className="flex items-center gap-2"><span className="classroom-floating-call-hint">Move window</span>{screen && <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={openClassroomPictureInPicture} className="rounded-md border border-white/20 bg-white/10 px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/20" title="Enable floating classroom videos when you switch tabs">{pipOpen ? "PiP enabled" : "Enable PiP"}</button>}</div>
+            <span>Dexmy call</span><div className="flex items-center gap-2"><span className="classroom-floating-call-hint">Move window</span></div>
           </div>}
           <div className="classroom-video">
             <span className="classroom-video-name">{isTeacher ? localVideoName : remoteVideoName}</span>
