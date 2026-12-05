@@ -258,16 +258,24 @@ def compile_classroom_notes_pdf(pages: list[dict], student_email: str = "") -> b
                     c.circle(x1, y1, math.hypot(x2 - x1, y2 - y1), stroke=1, fill=0)
                 elif tool == "text":
                     c.setStrokeAlpha(1)
+                    c.saveState()
+                    c.translate(x1, y1)
+                    c.scale(1, -1)
                     c.setFont("Helvetica", max(18, line_width * 6))
-                    c.drawString(x1, y1, str(stroke.get("text") or "Text")[:250])
+                    c.drawString(0, 0, str(stroke.get("text") or "Text")[:250])
+                    c.restoreState()
                 elif tool == "sticky":
                     c.setStrokeAlpha(1)
                     c.setFillColor(HexColor("#fff7a8"))
                     c.rect(x1, y1, max(160, x2 - x1), max(100, y2 - y1), stroke=0, fill=1)
+                    c.saveState()
+                    c.translate(x1 + 12, y1 + 28)
+                    c.scale(1, -1)
                     c.setFillColor(HexColor("#111827"))
                     c.setFont("Helvetica", 20)
                     for index, line in enumerate(str(stroke.get("text") or "Note").splitlines()[:20]):
-                        c.drawString(x1 + 12, y1 + 28 + index * 24, line[:45])
+                        c.drawString(0, -index * 24, line[:45])
+                    c.restoreState()
             c.restoreState()
 
         logo_width, logo_height = 68, 30
