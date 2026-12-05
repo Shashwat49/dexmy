@@ -1089,7 +1089,7 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             desc(WhiteboardSnapshot.created_at),
             desc(WhiteboardSnapshot.id),
         ).first()
-        image_url=existing.image_url if existing else page.image_url
+        image_url=(existing.image_url if existing and existing.image_url else page.image_url)
         if page.page_type == "pdf":
             # PDF page.image_url must remain the original stored PDF-page image;
             # canvas snapshots contain annotations only and must never replace it.
