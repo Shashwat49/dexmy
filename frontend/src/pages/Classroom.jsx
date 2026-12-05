@@ -2329,10 +2329,8 @@ export default function Classroom() {
       <div className="h-16 shrink-0 border-t border-white/10 bg-[#111827] flex items-center justify-center gap-2 classroom-legacy-controls"><button onClick={() => media("mic")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{mic ? "Mute" : "Mic"}</button><button onClick={() => media("camera")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{camera ? "Camera off" : "Camera"}</button><button onClick={() => media("screen")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{screen ? "Stop sharing" : "Share screen"}</button></div>
     </section>
       <aside className="classroom-side-panel border-l border-white/10 bg-[#0f172a]">
-        <div className="classroom-video-stack" style={screenShareActive ? { position: "fixed", top: floatingPosition.top, right: floatingPosition.right, width: 340, height: 430, zIndex: 160, resize: "both", overflow: "auto", maxHeight: "72vh", minWidth: 260, minHeight: 170, padding: 10, borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(10,16,30,.96)", boxShadow: "0 18px 50px rgba(0,0,0,.55)" } : undefined}>
-          {screenShareActive && <div className="classroom-floating-call-handle" onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={stopFloatingDrag} onPointerCancel={stopFloatingDrag} title="Drag to move video controls">
-            <span>Dexmy call</span><div className="flex items-center gap-2"><span className="classroom-floating-call-hint">Move window</span></div>
-          </div>}
+        <div className="classroom-video-stack">
+          
           <div className="classroom-video">
             <span className="classroom-video-name">{isTeacher ? localVideoName : remoteVideoName}</span>
             <div id="local-video" className="absolute inset-0" />
