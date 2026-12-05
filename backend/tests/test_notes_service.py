@@ -1,5 +1,3 @@
-import io
-
 from app.services.notes_service import compile_classroom_notes_pdf
 
 
