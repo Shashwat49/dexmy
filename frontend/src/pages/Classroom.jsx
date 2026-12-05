@@ -333,6 +333,8 @@ export default function Classroom() {
   const pipVisibilityHandlerRef = useRef(null);
   const pipPreparingRef = useRef(false);
   const [pipOpen, setPipOpen] = useState(false);
+  const screenStateRef = useRef(false);
+  screenStateRef.current = screen;
   const [permissions, setPermissions] = useState({ mic: true, camera: true, annotate: false, screen_share: true }), [ending, setEnding] = useState(false), [notesUrl, setNotesUrl] = useState(null), [timer, setTimer] = useState(null), [deadline, setDeadline] = useState(null), [timerRunning, setTimerRunning] = useState(false), [extensionUsed, setExtensionUsed] = useState(false);
   const permissionsRef = useRef(permissions);
   permissionsRef.current = permissions;
@@ -415,7 +417,7 @@ export default function Classroom() {
       pipDoc.body.appendChild(pipAudio);
 
       const setPipVisibility = () => {
-        const visible = document.visibilityState === "hidden" && screen;
+        const visible = document.visibilityState === "hidden" && screenStateRef.current;
         if (!pipWindowRef.current || pipWindowRef.current.closed) return;
         pipWindow.resizeTo(visible ? 360 : 1, visible ? 460 : 1);
         pipDoc.body.style.visibility = visible ? "visible" : "hidden";
@@ -442,8 +444,8 @@ export default function Classroom() {
           else pipAudio.pause();
         }
         const labels = {
-          mic: mic ? "Mute mic" : "Unmute mic",
-          camera: camera ? "Camera off" : "Camera on",
+          mic: micStateRef.current ? "Mute mic" : "Unmute mic",
+          camera: cameraStateRef.current ? "Camera off" : "Camera on",
           screen: "Stop sharing",
         };
         controls.querySelectorAll("button[data-dexmy-pip-control]").forEach((button) => {
@@ -1160,7 +1162,7 @@ export default function Classroom() {
     }
   };
   const isChatImage = (fileName = "") => /\.(apng|avif|gif|jpe?g|png|webp|bmp|svg)$/i.test(fileName.split("?")[0]);
-  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); if (kind === "screen") { const current = participant.getTrackPublication?.(Track.Source.ScreenShare); const enabling = !(current?.track && !current.isMuted); if (enabling) { pipPreparingRef.current = true; void openClassroomPictureInPicture(); } } mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); pipPreparingRef.current = false; if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { pipPreparingRef.current = false; if (kind === "screen" && pipWindowRef.current && !pipWindowRef.current.closed && !screen) pipWindowRef.current.close(); if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
+  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); if (kind === "screen") { const current = participant.getTrackPublication?.(Track.Source.ScreenShare); const enabling = !(current?.track && !current.isMuted); if (enabling) { pipPreparingRef.current = true; void openClassroomPictureInPicture(); } } mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); screenStateRef.current = next; pipPreparingRef.current = false; if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { pipPreparingRef.current = false; if (kind === "screen" && pipWindowRef.current && !pipWindowRef.current.closed && !screen) pipWindowRef.current.close(); if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
   useEffect(() => {
     if (!hasEntered || !sessionId || !user || !wsUrl) return;
     disposedRef.current = false;
