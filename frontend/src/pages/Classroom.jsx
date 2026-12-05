@@ -318,19 +318,37 @@ export default function Classroom() {
   const [chatImagePreview, setChatImagePreview] = useState(null), [chatImageZoom, setChatImageZoom] = useState(1), [chatUpload, setChatUpload] = useState(null);
   const [thumbnailVersion, setThumbnailVersion] = useState(0), [whiteboardCanvasEpoch, setWhiteboardCanvasEpoch] = useState(0);
   const [textModal, setTextModal] = useState(null), [textDraft, setTextDraft] = useState("");
-  const [screenShareReady, setScreenShareReady] = useState(false);
+  const [screenShareReady, setScreenShareReady] = useState(true);
   const activeBackground = slides[slide - 1]?.image_url || null;
   const [backgroundSize, setBackgroundSize] = useState(null);
   const backgroundSizeRef = useRef(null);
   backgroundSizeRef.current = backgroundSize;
-  const [mic, setMic] = useState(false), [camera, setCamera] = useState(false), [screen, setScreen] = useState(false), [studentId, setStudentId] = useState(null), [peerName, setPeerName] = useState("");
-  const [permissions, setPermissions] = useState({ mic: true, camera: true, annotate: false, screen_share: false }), [ending, setEnding] = useState(false), [notesUrl, setNotesUrl] = useState(null), [timer, setTimer] = useState(null), [deadline, setDeadline] = useState(null), [timerRunning, setTimerRunning] = useState(false), [extensionUsed, setExtensionUsed] = useState(false);
+  const [mic, setMic] = useState(false), [camera, setCamera] = useState(false), [screen, setScreen] = useState(false), [remoteScreen, setRemoteScreen] = useState(false), [studentId, setStudentId] = useState(null), [peerName, setPeerName] = useState("");
+  const [floatingPosition, setFloatingPosition] = useState({ right: 20, top: 76 });
+  const floatingDragRef = useRef(null);
+  const [permissions, setPermissions] = useState({ mic: true, camera: true, annotate: false, screen_share: true }), [ending, setEnding] = useState(false), [notesUrl, setNotesUrl] = useState(null), [timer, setTimer] = useState(null), [deadline, setDeadline] = useState(null), [timerRunning, setTimerRunning] = useState(false), [extensionUsed, setExtensionUsed] = useState(false);
   const permissionsRef = useRef(permissions);
   permissionsRef.current = permissions;
   const [classTitle, setClassTitle] = useState("Class"), [showPermissions, setShowPermissions] = useState(false), [confirmEnd, setConfirmEnd] = useState(false), [showNoShowPrompt, setShowNoShowPrompt] = useState(false), [showReview, setShowReview] = useState(false);
   const classFinalizedRef = useRef(false);
   const [hasEntered, setHasEntered] = useState(false), [cameraDevices, setCameraDevices] = useState([]), [microphoneDevices, setMicrophoneDevices] = useState([]), [selectedCameraId, setSelectedCameraId] = useState(""), [selectedMicrophoneId, setSelectedMicrophoneId] = useState(""), [deviceError, setDeviceError] = useState("");
   const previewRef = useRef(null), previewStreamRef = useRef(null);
+  const screenShareActive = screen || remoteScreen;
+  const handleFloatingPointerDown = (event) => {
+    if (event.button !== 0) return;
+    floatingDragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, right: floatingPosition.right, top: floatingPosition.top };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  };
+  const handleFloatingPointerMove = (event) => {
+    const drag = floatingDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setFloatingPosition({
+      right: clamp(drag.right - (event.clientX - drag.x), 8, Math.max(8, window.innerWidth - 300)),
+      top: clamp(drag.top + (event.clientY - drag.y), 8, Math.max(8, window.innerHeight - 180)),
+    });
+  };
+  const stopFloatingDrag = () => { floatingDragRef.current = null; };
   useEffect(() => { let cancelled = false; const prepareDevices = async () => { try { let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { setDeviceError(error?.message || "Allow camera and microphone access to choose devices."); } const devices = await navigator.mediaDevices.enumerateDevices(); if (cancelled) { stream?.getTracks().forEach((track) => track.stop()); return; } const cameras = devices.filter((device) => device.kind === "videoinput"); const microphones = devices.filter((device) => device.kind === "audioinput"); setCameraDevices(cameras); setMicrophoneDevices(microphones); setSelectedCameraId((current) => current || cameras[0]?.deviceId || ""); setSelectedMicrophoneId((current) => current || microphones[0]?.deviceId || ""); } catch (error) { if (!cancelled) setDeviceError(error?.message || "Unable to list media devices."); } }; prepareDevices(); return () => { cancelled = true; previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; }; }, []);
   useEffect(() => { if (hasEntered || (!selectedCameraId && !selectedMicrophoneId)) return; let cancelled = false; let stream; const updatePreview = async () => { try { stream = await navigator.mediaDevices.getUserMedia({ video: selectedCameraId ? { deviceId: { exact: selectedCameraId } } : true, audio: selectedMicrophoneId ? { deviceId: { exact: selectedMicrophoneId } } : true }); if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; } previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = stream; if (previewRef.current) previewRef.current.srcObject = stream; } catch (error) { if (!cancelled) setDeviceError(error?.message || "Could not preview the selected devices."); } }; updatePreview(); return () => { cancelled = true; if (stream) stream.getTracks().forEach((track) => track.stop()); }; }, [selectedCameraId, selectedMicrophoneId, hasEntered]);
   const enterClassroom = () => { previewStreamRef.current?.getTracks().forEach((track) => track.stop()); previewStreamRef.current = null; setHasEntered(true); };
@@ -978,23 +996,7 @@ export default function Classroom() {
     }
   };
   const isChatImage = (fileName = "") => /\.(apng|avif|gif|jpe?g|png|webp|bmp|svg)$/i.test(fileName.split("?")[0]);
-  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); if (kind === "screen" && !isTeacher && !permissions.screen_share) return setNotice("Screen sharing is disabled."); if (kind === "screen" && !isTeacher && !screenShareReady) return setNotice("Screen sharing is approved and is still being enabled."); mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") {
-        // The classroom WebSocket grant can arrive just before LiveKit's updated
-        // publish-source permission reaches this SDK instance. Wait only while a
-        // known source list still denies screen sharing; this avoids opening the
-        // browser picker and then failing with "insufficient permissions".
-        if (!isTeacher) {
-          const permissionDeadline = Date.now() + 2000;
-          while (Date.now() < permissionDeadline) {
-            const allowedSources = participant.permissions?.canPublishSources;
-            if (!Array.isArray(allowedSources) || allowedSources.includes(Track.Source.ScreenShare)) break;
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          }
-          const allowedSources = participant.permissions?.canPublishSources;
-          if (Array.isArray(allowedSources) && !allowedSources.includes(Track.Source.ScreenShare)) {
-            throw new Error("Screen sharing permission is still syncing. Please try again.");
-          }
-        }
+  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") {
         const publication = participant.getTrackPublication?.(Track.Source.ScreenShare);
         const next = !(publication?.track && !publication.isMuted);
         await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" });
@@ -1159,18 +1161,11 @@ export default function Classroom() {
         if (msg.type === "chat") appendChatMessage(msg);
         if (msg.type === "permissions_state") {
           const nextPermissions = msg.permissions || {};
-          setPermissions((p) => ({ ...p, ...nextPermissions }));
-          if (Object.prototype.hasOwnProperty.call(nextPermissions, "screen_share")) {
-            const sources = roomRef.current?.localParticipant?.permissions?.canPublishSources;
-            setScreenShareReady(Boolean(
-              nextPermissions.screen_share &&
-              (!Array.isArray(sources) || sources.includes(Track.Source.ScreenShare))
-            ));
-          }
+          setPermissions((p) => ({ ...p, ...nextPermissions, screen_share: true }));
+          setScreenShareReady(true);
         }
         if (msg.type === "permission_sync_failed") {
-          if (msg.permission === "screen_share") setScreenShareReady(false);
-          setNotice(`Could not apply the ${msg.permission || "classroom"} permission. Please try again.`);
+          if (msg.permission !== "screen_share") setNotice(`Could not apply the ${msg.permission || "classroom"} permission. Please try again.`);
         }
         if (msg.type === "permission_denied") {
           setNotice(msg.reason || `Permission request rejected${msg.permission ? `: ${msg.permission}` : ""}.`);
@@ -1178,7 +1173,8 @@ export default function Classroom() {
         if (msg.type === "permission_update") {
           setPermissions((p) => ({ ...p, [msg.permission]: msg.granted }));
           if (msg.permission === "screen_share") {
-            setScreenShareReady(Boolean(msg.granted && !msg.pending));
+            setScreenShareReady(true);
+            setPermissions((p) => ({ ...p, screen_share: true }));
           }
           const permissionLabel = msg.permission === "screen_share" ? "Screen sharing" : msg.permission === "annotate" ? "Whiteboard annotation" : msg.permission === "mic" ? "Microphone" : "Camera";
           setNotice(msg.permission === "screen_share" && msg.pending
@@ -1191,9 +1187,6 @@ export default function Classroom() {
           if (!isTeacher && !msg.granted && msg.permission === "camera") {
             cameraStateRef.current = false;
             roomRef.current?.localParticipant.setCameraEnabled(false).then(() => setCamera(false)).catch(() => { });
-          }
-          if (!isTeacher && !msg.granted && msg.permission === "screen_share") {
-            roomRef.current?.localParticipant.setScreenShareEnabled(false).then(() => setScreen(false)).catch(() => { });
           }
         }
         if (msg.type === "whiteboard_page_added") {
@@ -1700,6 +1693,7 @@ export default function Classroom() {
             // attachMedia owns attachment and playback. Calling play() again here
             // races the initial play request and can abort playback in Chromium.
             attachMedia(track, "remote-screen", true);
+            setRemoteScreen(true);
           }
         };
         const reattachTracks = () => {
@@ -1790,6 +1784,7 @@ export default function Classroom() {
               roomState: room.state,
             });
             detachMedia(publication.track, publication);
+            setRemoteScreen(false);
             restoreWhiteboardAfterScreenShare();
           }
         });
@@ -1806,6 +1801,7 @@ export default function Classroom() {
           }
           detachMedia(track, publication);
           if (isScreenShare) {
+            setRemoteScreen(false);
             restoreWhiteboardAfterScreenShare();
             // A transient unsubscribe must not leave the student with a blank
             // whiteboard while the publisher is still sharing. Recover only if
@@ -2115,7 +2111,7 @@ export default function Classroom() {
   const controlsAllowed = timerRunning && timer !== null && timer > 0 && timer <= 300;
   const localVideoName = user?.name || user?.full_name || user?.display_name || user?.email || (isTeacher ? "Teacher" : "Student");
   const remoteVideoName = peerName || (isTeacher ? "Student" : "Teacher");
-  const videoControl = (kind, active, label) => <button type="button" title={label} aria-label={label} disabled={!isTeacher && kind === "screen" && !permissions.screen_share} onClick={() => media(kind)} className={`classroom-video-control ${active ? "active" : ""} ${!isTeacher && kind === "screen" && !permissions.screen_share ? "opacity-40 cursor-not-allowed" : ""}`}>{kind === "mic" ? (active ? "🎙" : "🔇") : kind === "camera" ? (active ? "▣" : "▢") : "↗"}</button>;
+  const videoControl = (kind, active, label) => <button type="button" title={label} aria-label={label} onClick={() => media(kind)} className={`classroom-video-control ${active ? "active" : ""}`}>{kind === "mic" ? (active ? "🎙" : "🔇") : kind === "camera" ? (active ? "▣" : "▢") : "↗"}</button>;
   return <div data-classroom-role={isTeacher ? "teacher" : "student"} className="dexmy-classroom-shell h-[100dvh] w-full overflow-hidden bg-[#0b1020] text-white flex flex-col select-none">
     {!hasEntered && <div className="fixed inset-0 z-[200] grid place-items-center bg-[#050914]/95 p-4"><div className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#111827] p-5 sm:p-7 shadow-2xl"><div className="text-xl font-semibold">Set up your camera and microphone</div><p className="mt-2 text-sm text-slate-400">Check your camera and choose the devices you want to use before entering the classroom.</p><div className="mt-5 grid gap-5 md:grid-cols-2"><div><div className="mb-2 text-sm font-medium">Camera preview</div><div className="aspect-video overflow-hidden rounded-xl bg-black"><video ref={previewRef} autoPlay muted playsInline className="h-full w-full object-cover" /></div><label className="mt-3 block text-xs text-slate-400">Camera</label><select value={selectedCameraId} onChange={(event) => setSelectedCameraId(event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#0b1020] p-3 text-sm" disabled={!cameraDevices.length}><option value="">Default camera</option>{cameraDevices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}</select></div><div><div className="mb-2 text-sm font-medium">Microphone</div><div className="flex aspect-video items-center justify-center rounded-xl bg-black/40"><div className="text-center"><div className="text-4xl">🎙</div><div className="mt-2 text-xs text-slate-400">Selected microphone</div></div></div><label className="mt-3 block text-xs text-slate-400">Microphone</label><select value={selectedMicrophoneId} onChange={(event) => setSelectedMicrophoneId(event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#0b1020] p-3 text-sm" disabled={!microphoneDevices.length}><option value="">Default microphone</option>{microphoneDevices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></div></div>{deviceError && <div className="mt-3 text-xs text-amber-300">{deviceError}</div>}<div className="mt-6 flex justify-end"><button onClick={enterClassroom} className="rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">Enter classroom</button></div></div></div>}
     <div className="classroom-mobile-orientation"><div><strong>Rotate your device</strong><span>Dexmy Classroom is optimized for landscape mode on mobile.</span></div></div>
@@ -2146,7 +2142,10 @@ export default function Classroom() {
       <div className="h-16 shrink-0 border-t border-white/10 bg-[#111827] flex items-center justify-center gap-2 classroom-legacy-controls"><button onClick={() => media("mic")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{mic ? "Mute" : "Mic"}</button><button onClick={() => media("camera")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{camera ? "Camera off" : "Camera"}</button><button onClick={() => media("screen")} className="h-10 px-4 rounded-full bg-white/10 text-xs">{screen ? "Stop sharing" : "Share screen"}</button></div>
     </section>
       <aside className="classroom-side-panel border-l border-white/10 bg-[#0f172a]">
-        <div className="classroom-video-stack">
+        <div className="classroom-video-stack" style={screenShareActive ? { position: "fixed", top: floatingPosition.top, right: floatingPosition.right, width: 340, zIndex: 160, resize: "both", overflow: "auto", maxHeight: "72vh", minWidth: 260, minHeight: 170, padding: 10, borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(10,16,30,.96)", boxShadow: "0 18px 50px rgba(0,0,0,.55)" } : undefined}>
+          {screenShareActive && <div className="classroom-floating-call-handle" onPointerDown={handleFloatingPointerDown} onPointerMove={handleFloatingPointerMove} onPointerUp={stopFloatingDrag} onPointerCancel={stopFloatingDrag} title="Drag to move video controls">
+            <span>Dexmy call</span><span className="classroom-floating-call-hint">Move window</span>
+          </div>}
           <div className="classroom-video">
             <span className="classroom-video-name">{isTeacher ? localVideoName : remoteVideoName}</span>
             <div id="local-video" className="absolute inset-0" />
@@ -2178,7 +2177,7 @@ export default function Classroom() {
           <div className="classroom-permissions-popover">
             <div className="text-xs font-semibold mb-2">Student permissions</div>
             <div className="grid grid-cols-2 gap-1.5">
-              {[["annotate", "Annotate"], ["screen_share", "Share screen"]].map(([key, label]) => (
+              {[["annotate", "Annotate"]].map(([key, label]) => (
                 <button key={key} onClick={() => setPermission(key, !permissions[key])} className={`px-2 py-2 rounded text-[10px] ${permissions[key] ? "bg-emerald-600/80" : "bg-white/5"}`}>
                   {permissions[key] ? "✓ " : "✕ "}{label}
                 </button>
