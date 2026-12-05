@@ -1101,10 +1101,17 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             image_url=(original.image_url if original else None) or page.image_url
         elif data.get("image_base64"):
             image_url=save_base64_file(data["image_base64"],f"wb_{session_id}_p{page.id}","png")
-            page.image_url=image_url
+            if page.page_type != "pdf":
+                page.image_url=image_url
+        if data.get("image_base64") and page.page_type == "pdf":
+            # Keep the original PDF page as the classroom background, while
+            # storing the fully rendered page (including annotations) for notes.
+            image_url=save_base64_file(data["image_base64"],f"wb_{session_id}_p{page.id}_rendered","png")
         snapshot_data = data.get("canvas_json") or {}
         if not isinstance(snapshot_data, dict):
             snapshot_data = {}
+        if data.get("image_base64"):
+            snapshot_data["rendered_image"] = True
         # Snapshot messages contain a client-side canvas copy and can race
         # with reliable stroke commits. Merge the complete page history so a
         # student's partial/stale snapshot cannot erase the teacher's strokes.
@@ -1180,7 +1187,7 @@ async def _handle_message(data, user, is_teacher, session_id, room, db, websocke
             snapshot_data["revision"] = 1
         db.add(WhiteboardSnapshot(session_id=session_id,snapshot_data=snapshot_data,image_url=image_url,page_number=page_number,page_id=page.id))
         db.commit()
-        await websocket.send_json({"type":"snapshot_saved","page_number":page_number,"page_id":str(page.id)})
+        await websocket.send_json({"type":"snapshot_saved","page_number":page_number,"page_id":str(page.id),"request_id":data.get("request_id")})
     elif msg_type == "remove_pdf" and is_teacher:
         snapshots = db.query(WhiteboardSnapshot).filter(WhiteboardSnapshot.session_id == session_id).all()
         for snapshot in snapshots:
