@@ -306,7 +306,8 @@ def compile_classroom_notes_pdf(pages: list[dict], student_email: str = "") -> b
     buffer.seek(0)
     return buffer.read()
 
-\ndef compile_notes_pdf(image_streams: list[io.BytesIO], student_email: str = "") -> bytes:
+
+def compile_notes_pdf(image_streams: list[io.BytesIO], student_email: str = "") -> bytes:
     """Render each whiteboard page and add PDF-only branding without changing source images."""
     import base64
 
