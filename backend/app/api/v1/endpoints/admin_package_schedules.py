@@ -52,6 +52,8 @@ class ScheduleRequest(BaseModel):
             raise ValueError("Class start time must use whole-minute precision.")
         if value.minute % 5 != 0:
             raise ValueError("Choose a start time in 5-minute increments.")
+        if value.hour < 10 or value.hour >= 22:
+            raise ValueError("Package classes must start between 10:00 AM and 10:00 PM IST.")
         return value
 
 

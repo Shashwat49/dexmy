@@ -83,3 +83,40 @@ Verification status: latest completed GitHub Actions run passed frontend tests/b
 - Every admin request records an `AdminAuditLog` entry; the Payments page displays delivery status and a Queue/Resend action.
 - When the worker flag is disabled, the admin UI explicitly reports that the message is queued but delivery is not running.
 - Added focused backend tests for authorization outcome, unpaid-payment rejection, idempotent requeue, and audit logging.
+
+## Consolidated roadmap status — 2026-12-02
+
+| Roadmap area | Status | Evidence / blocker |
+|---|---|---|
+| Architecture, data model, package pricing, cart, auth redirects | COMPLETE | PR #130 implementation and focused package/cart/order tests |
+| Academic programme catalogue | COMPLETE (configured mappings) / BLOCKED (unverified remaining mappings) | Migration 011 creates all 19 programmes and maps only subjects whose exact names already exist. It does not assign speculative board/exam mappings. Mapping verification requires business-reviewed offering data. |
+| Purchase, booking, refunds, and login return flows | COMPLETE | Individual and consolidated checkout, post-auth redirects, cart restoration, and explicit no-refund/Privacy Policy disclosure |
+| Invoice generation and downloads | COMPLETE | Individual and consolidated branded PDF invoices; payer, parent, and finance-admin downloads |
+| Tax/GST treatment | NOT APPLICABLE | No tax registration or GST rate was provided or invented. Invoices state no tax was added unless separately stated. |
+| Purchase email automation | COMPLETE / BLOCKED from live delivery | Durable outbox, retries, idempotency, invoice attachment, worker, and resend UI are implemented. Live sending stays disabled until the Resend sender/domain is verified and a controlled production test is approved. |
+| WhatsApp onboarding | COMPLETE (safe UX) / BLOCKED (provider API) | Existing official WhatsApp link and scheduling message are implemented. No Meta credentials or API onboarding provider access were present, so no credentials or live API workflow are fabricated. |
+| Admin payments and invoice operations | COMPLETE | Status/provider/currency/search filters, pagination, individual/consolidated invoices, email resend, discount visibility, settlement status, and audit logs |
+| Settlement reconciliation | COMPLETE (safe import) / BLOCKED (live exports) | Migration 015 and CSV reconciliation preserve transaction currency and explicit actual INR settlement; duplicate reports/payments are prevented. Provider settlement export format and live credential verification remain external inputs. |
+| Student package entitlements and history | COMPLETE | Independent entitlements, purchase history, balance/booking/scheduled/completed visibility, and conservative legacy balance behaviour |
+| Webhooks and idempotency | COMPLETE at application level | Signed provider verification, amount/currency checks, payment/order locking, repeated activation checks, and one outbox job per order |
+| Currency and international checkout | COMPLETE / BLOCKED for GBP/EUR | INR/USD are supported. GBP/EUR remain feature-flagged off until merchant capability is verified. |
+| Discount/custom quantity/multi-package checkout | COMPLETE | Server-owned discounts and quantity limits, immutable snapshots, and one order with one payment entitlements per package |
+| Production migrations | NOT APPLIED | Migrations 012–015 are additive and have not been run in a production/shared environment without approval |
+
+External configuration/blockers:
+
+- Verified Resend sender/domain and `PURCHASE_EMAILS_ENABLED=true` in Railway.
+- Verified Razorpay/Stripe settlement export and `actual_settlement_amount_inr` source.
+- Merchant approval for `RAZORPAY_INTERNATIONAL_ENABLED=true` and GBP/EUR.
+- Business-reviewed mappings for all 19 academic programmes and exact existing subject names.
+
+## Verification — 2026-12-02
+
+- Frontend unit tests: 18/18 passed.
+- Frontend production build: passed; only the existing large-chunk advisory was emitted.
+- Frontend lint: completed with warnings and no lint errors.
+- Focused backend/package/invoice/settlement suite: 46/46 passed.
+- Targeted package-currency and settlement follow-up: 7/7 passed.
+- Related booking, schedule, and settlement suite: 16 passed.
+- Complete backend suite: 78 passed, 0 failed.
+- No production migration, environment-variable change, deployment, merge, or refund workflow was performed.
