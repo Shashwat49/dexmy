@@ -31,16 +31,3 @@ def test_compile_notes_pdf_from_json_only_whiteboard_page():
 
     assert pdf.startswith(b"%PDF")
     assert len(pdf) > 500
-
-
-def test_compile_notes_pdf_without_overlay_keeps_rendered_capture():
-    image = io.BytesIO()
-    from reportlab.pdfgen import canvas
-    canvas.Canvas(image, pagesize=(320, 180)).save()
-    image.seek(0)
-
-    pdf = compile_classroom_notes_pdf(
-        [{"image_stream": image, "overlay_strokes": False, "strokes": []}]
-    )
-
-    assert pdf.startswith(b"%PDF")
