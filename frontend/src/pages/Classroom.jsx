@@ -371,25 +371,30 @@ export default function Classroom() {
       const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 460 });
       pipWindowRef.current = pipWindow;
       const pipDoc = pipWindow.document;
-      pipDoc.documentElement.style.cssText = "height:100%;background:#080d18;";
-      pipDoc.body.style.cssText = "margin:0;padding:8px;box-sizing:border-box;height:100%;background:#080d18;color:#fff;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:8px;";
+      pipDoc.documentElement.style.cssText = "height:100%;background:#24543f;";
+      pipDoc.body.style.cssText = "margin:0;padding:8px;box-sizing:border-box;height:100%;background:#24543f;color:#fff;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:8px;";
       const heading = pipDoc.createElement("div");
       heading.textContent = "Dexmy Classroom";
       heading.style.cssText = "font-weight:700;font-size:13px;padding:2px;";
       pipDoc.body.appendChild(heading);
       const createTile = (id, label) => {
         const tile = pipDoc.createElement("section");
-        tile.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid #334155;border-radius:10px;overflow:hidden;background:#000;";
+        tile.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid rgba(255,255,255,.28);border-radius:10px;overflow:hidden;background:#24543f;";
         const video = pipDoc.createElement("video");
         video.autoplay = true;
         video.playsInline = true;
         video.muted = true;
-        video.style.cssText = "width:100%;height:100%;object-fit:contain;background:#000;";
+        video.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#24543f;";
         video.dataset.dexmyPipSource = id;
+        video.dataset.dexmyPipName = label;
+        const placeholder = pipDoc.createElement("div");
+        placeholder.textContent = label;
+        placeholder.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:#fff;font-size:17px;font-weight:700;background:#24543f;";
+        placeholder.dataset.dexmyPipPlaceholder = "true";
         const caption = pipDoc.createElement("div");
         caption.textContent = label;
-        caption.style.cssText = "position:absolute;left:7px;bottom:7px;padding:4px 6px;border-radius:6px;background:#000b;color:#fff;font-size:11px;";
-        tile.append(video, caption);
+        caption.style.cssText = "position:absolute;left:7px;bottom:7px;padding:4px 7px;border-radius:6px;background:#102c20d9;color:#fff;font-size:11px;font-weight:600;";
+        tile.append(video, placeholder, caption);
         pipDoc.body.appendChild(tile);
       };
       createTile("local-video", isTeacher ? localVideoName : remoteVideoName);
@@ -430,8 +435,15 @@ export default function Classroom() {
             if (stream) pipVideo.play().catch(() => {});
             else pipVideo.pause();
           }
-          const caption = pipVideo.parentElement?.querySelector("div");
-          if (caption) caption.textContent = stream ? (pipVideo.dataset.dexmyPipSource === "local-video" ? (isTeacher ? localVideoName : remoteVideoName) : (isTeacher ? remoteVideoName : localVideoName)) : "Waiting for participant…";
+          const hasLiveVideo = Boolean(stream?.getVideoTracks?.().some((track) => track.readyState === "live" && track.enabled));
+          pipVideo.style.visibility = hasLiveVideo ? "visible" : "hidden";
+          const placeholder = pipVideo.parentElement?.querySelector('[data-dexmy-pip-placeholder="true"]');
+          if (placeholder) {
+            placeholder.textContent = pipVideo.dataset.dexmyPipName || "Participant";
+            placeholder.style.display = hasLiveVideo ? "none" : "flex";
+          }
+          const caption = pipVideo.parentElement?.querySelector("div:not([data-dexmy-pip-placeholder])");
+          if (caption) caption.textContent = pipVideo.dataset.dexmyPipName || "Participant";
         });
         const remoteAudio = document.querySelector("#remote-audio audio");
         const audioStream = remoteAudio?.srcObject || null;
