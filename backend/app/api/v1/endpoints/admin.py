@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_admin, require_permission
@@ -412,7 +413,12 @@ def assign_teacher(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
     try:
         booking = assign_teacher_atomic(db=db, booking=booking, teacher_id=payload.teacher_id, admin_id=current_user.id)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This teacher assignment conflicts with an existing assignment.")
     except ValueError as exc:
+        if str(exc) == "Teacher does not teach this subject.":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
     record_admin_action(db, admin_user_id=current_user.id, action="booking.assign_teacher", resource_type="booking", resource_id=booking.id,

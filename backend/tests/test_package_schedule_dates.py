@@ -73,8 +73,8 @@ def test_schedule_request_rejects_start_times_not_on_five_minute_increments():
 
 
 
-@pytest.mark.parametrize("start_time", ["00:00", "06:30", "18:25", "23:55"])
-def test_schedule_request_accepts_times_across_full_day(start_time):
+@pytest.mark.parametrize("start_time", ["10:00", "18:25", "21:55"])
+def test_schedule_request_accepts_times_within_booking_window(start_time):
     payload = ScheduleRequest(
         student_package_id="00000000-0000-0000-0000-000000000001",
         subject_id=1,
