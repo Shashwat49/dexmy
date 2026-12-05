@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 import sqlalchemy as sa
 from dotenv import load_dotenv
+from fastapi import Request
 
 # Load env variables from .env if present
 load_dotenv()
@@ -28,10 +29,30 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 
 
 def _drop_test_schema():
-    """Remove the raw-SQL audit table before dropping ORM-managed tables."""
+    """Drop disposable-test tables safely, including partial schemas."""
     with engine.begin() as conn:
         conn.execute(sa.text('DROP TABLE IF EXISTS "booking_assignment_audits"'))
-    Base.metadata.drop_all(bind=engine)
+        # Use raw DROP TABLE for repeatable teardown. Base.metadata.drop_all can
+        # emit DROP CONSTRAINT statements for named constraints that a partial
+        # fresh test schema does not contain.
+        table_names = [table.name for table in reversed(Base.metadata.sorted_tables)]
+        if table_names:
+            quoted = ", ".join(f'"{name}"' for name in table_names)
+            conn.execute(sa.text(f"DROP TABLE IF EXISTS {quoted} CASCADE"))
+        conn.execute(sa.text("""
+DO $$
+DECLARE enum_type record;
+BEGIN
+  FOR enum_type IN
+    SELECT t.typname
+    FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typtype = 'e'
+  LOOP
+    EXECUTE format('DROP TYPE IF EXISTS public.%I CASCADE', enum_type.typname);
+  END LOOP;
+END $$;
+"""))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -100,11 +121,25 @@ def client(db_session):
     """
     FastAPI TestClient that overrides the get_db dependency.
     """
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
+    def override_get_db(request: Request):
+        concurrency_path = (
+            request.method == "POST"
+            and (
+                request.url.path.startswith("/api/v1/bookings")
+                or request.url.path.endswith("/assign-teacher")
+            )
+        )
+        if concurrency_path:
+            session = TestingSessionLocal()
+            try:
+                yield session
+            finally:
+                session.close()
+        else:
+            try:
+                yield db_session
+            finally:
+                pass
 
     app.dependency_overrides[get_db] = override_get_db
     

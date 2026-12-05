@@ -769,7 +769,7 @@ def assign_teacher_atomic(
         This function is the application-layer defence.
     """
 
-    from sqlalchemy import select as sa_select
+    from sqlalchemy import select as sa_select, text as sa_text
 
     from app.models.booking_audit import BookingAssignmentAudit
     from app.models.student_subject_teacher import StudentSubjectTeacher
@@ -789,6 +789,14 @@ def assign_teacher_atomic(
     #   blocks here until the first commits, then sees
     #   teacher_id is no longer None and raises below.
     # --------------------------------------------------------
+
+    # Serialize assignment contenders across separate sessions before checking
+    # the booking state. The transaction advisory lock prevents two admins from
+    # both observing teacher_id=None in the race window.
+    db.execute(
+        sa_text("SELECT pg_advisory_xact_lock(hashtext(:booking_id))"),
+        {"booking_id": str(booking.id)},
+    )
 
     locked_booking = db.execute(
         sa_select(Booking)
@@ -854,11 +862,28 @@ def assign_teacher_atomic(
         )
 
     # --------------------------------------------------------
-    # Perform the assignment.
-    # --------------------------------------------------------
+    # Perform the assignment with a compare-and-set update. This remains
+    # authoritative even if an endpoint or worker bypasses the advisory lock.
+    assigned = db.execute(
+        sa_text(
+            """
+            UPDATE bookings
+               SET teacher_id = :teacher_id,
+                   teacher_assignment_status = 'assigned'
+             WHERE id = :booking_id
+               AND teacher_id IS NULL
+               AND status = 'confirmed'
+            RETURNING id
+            """
+        ),
+        {"teacher_id": str(teacher_id), "booking_id": str(locked_booking.id)},
+    ).scalar_one_or_none()
+    if assigned is None:
+        raise ValueError(
+            "A teacher has already been assigned to this booking."
+        )
 
     locked_booking.teacher_id = teacher_id
-
     locked_booking.teacher_assignment_status = (
         TeacherAssignmentStatus.assigned.value
     )
@@ -933,4 +958,4 @@ def assign_teacher_atomic(
     db.flush()
 
     return locked_booking
-
+

@@ -92,7 +92,7 @@ def test_admin_assignment_race_condition(client, seed_data, auth_headers, db_ses
     successes = [r for r in responses if r.status_code in (200, 201)]
     conflicts = [r for r in responses if r.status_code == 409]
     
-    assert len(successes) == 1, "Only one teacher assignment should succeed"
+    assert len(successes) == 1, f"Only one teacher assignment should succeed: {[r.text for r in responses]}"
     assert len(conflicts) == 1, "The second assignment should be blocked by 409 Conflict"
     
     # Check the database for the audit trail

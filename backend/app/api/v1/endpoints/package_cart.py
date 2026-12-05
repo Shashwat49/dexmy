@@ -207,6 +207,9 @@ def replace_package_cart(
             db.commit()
         return {"items": [], "currency": None}
 
+    if len(validated) > 30:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A cart can contain at most 30 package selections")
+
     currency = next(iter(currencies))
     if cart is None:
         cart = PackageCart(owner_id=current_user.id, currency=currency)

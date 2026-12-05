@@ -24,7 +24,7 @@ def validate_package_selection(db: Session, package_plan: PackagePlan, *, curren
             and currency in {"GBP", "EUR"}
             and settings.RAZORPAY_INTERNATIONAL_ENABLED
         ):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected currency does not match the package currency or is not enabled")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected currency does not match the package currency")
     if subject_id is None:
         return
     if db.get(Subject, subject_id) is None:

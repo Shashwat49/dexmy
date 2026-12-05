@@ -16,6 +16,9 @@ export default function AdminPayments() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [provider, setProvider] = useState("");
+  const [currency, setCurrency] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [downloadingId, setDownloadingId] = useState(null);
@@ -28,6 +31,9 @@ export default function AdminPayments() {
     try {
       const params = { page, page_size: PAGE_SIZE };
       if (status) params.status_filter = status;
+      if (search.trim()) params.search = search.trim();
+      if (provider) params.provider = provider;
+      if (currency) params.currency = currency;
       const r = await api.get("/admin/finance/payments", { params });
       setItems(r.data?.items || []);
       setTotal(Number(r.data?.total || 0));
@@ -37,7 +43,7 @@ export default function AdminPayments() {
     } finally {
       setLoading(false);
     }
-  }, [page, status]);
+  }, [page, status, search, provider, currency]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -59,6 +65,27 @@ export default function AdminPayments() {
       window.URL.revokeObjectURL(url);
     } catch (e) {
       setError(e.response?.data?.detail || "Unable to download this invoice.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const downloadOrderInvoice = async (orderId) => {
+    if (downloadingId) return;
+    setDownloadingId(orderId);
+    setError("");
+    try {
+      const response = await api.get(`/admin/finance/orders/${orderId}/invoice.pdf`, { responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `dexmy-invoice-order-${orderId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e.response?.data?.detail || "Unable to download this consolidated invoice.");
     } finally {
       setDownloadingId(null);
     }
@@ -93,18 +120,27 @@ export default function AdminPayments() {
             <h1 className="font-display text-2xl">Payments</h1>
             <p className="mt-1 text-sm text-chalk-muted">Review package and booking payment transactions.</p>
           </div>
-          <select
-            value={status}
-            onChange={(e) => changeStatus(e.target.value)}
-            className="rounded-xl border border-chalk-faint bg-panel-2 px-3 py-2 text-sm text-chalk"
-            aria-label="Filter payments by status"
-          >
-            <option value="">All statuses</option>
-            <option value="created">Created</option>
-            <option value="paid">Paid</option>
-            <option value="failed">Failed</option>
-            <option value="refunded">Refunded</option>
-          </select>
+          <div className="flex flex-wrap gap-2">
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search student or reference" className="rounded-xl border border-chalk-faint bg-panel-2 px-3 py-2 text-sm text-chalk" />
+            <select value={provider} onChange={(e) => { setProvider(e.target.value); setPage(1); }} className="rounded-xl border border-chalk-faint bg-panel-2 px-3 py-2 text-sm text-chalk" aria-label="Filter by provider">
+              <option value="">All providers</option><option value="razorpay">Razorpay</option><option value="stripe">Stripe</option>
+            </select>
+            <select value={currency} onChange={(e) => { setCurrency(e.target.value); setPage(1); }} className="rounded-xl border border-chalk-faint bg-panel-2 px-3 py-2 text-sm text-chalk" aria-label="Filter by currency">
+              <option value="">All currencies</option><option value="INR">INR</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="EUR">EUR</option>
+            </select>
+            <select
+              value={status}
+              onChange={(e) => changeStatus(e.target.value)}
+              className="rounded-xl border border-chalk-faint bg-panel-2 px-3 py-2 text-sm text-chalk"
+              aria-label="Filter payments by status"
+            >
+              <option value="">All statuses</option>
+              <option value="created">Created</option>
+              <option value="paid">Paid</option>
+              <option value="failed">Failed</option>
+              <option value="refunded">Refunded</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -170,6 +206,7 @@ export default function AdminPayments() {
                       <td className="px-5 py-4">
                         {p.invoice_available ? (
                           <div className="flex min-w-[150px] flex-col items-start gap-2">
+                            {p.package_order_id && <button type="button" onClick={() => downloadOrderInvoice(p.package_order_id)} disabled={!!downloadingId} className="whitespace-nowrap font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">Consolidated invoice</button>}
                             <button type="button" onClick={() => downloadInvoice(p.id)} disabled={!!downloadingId} className="whitespace-nowrap font-semibold text-brand-gold underline underline-offset-4 disabled:opacity-50">
                               {downloadingId === p.id ? "Preparing…" : "Download PDF"}
                             </button>

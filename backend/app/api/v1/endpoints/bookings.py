@@ -7,9 +7,11 @@ from fastapi import (
     HTTPException,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_admin
 from app.db.session import get_db
 
 from app.models.booking import (
@@ -28,6 +30,8 @@ from app.schemas.booking import (
     BookingCreate,
     BookingDetailRead,
     BookingRead,
+    TeacherAssignmentRequest,
+    TeacherAssignmentRead,
 )
 
 from app.schemas.classroom import (
@@ -37,6 +41,7 @@ from app.schemas.classroom import (
 from app.services.booking_service import (
     create_booking_atomic,
     cancel_booking_atomic,
+    assign_teacher_atomic,
     get_available_slots,
     get_free_class_status,
     validate_requested_slot,
@@ -210,6 +215,42 @@ def create_booking(
             detail=str(exc),
         )
 
+    # Idempotent retries must return the original booking before free/paid
+    # entitlement or pricing decisions are evaluated again.
+    if payload.idempotency_key is not None:
+        existing = (
+            db.query(Booking)
+            .filter(Booking.idempotency_key == payload.idempotency_key)
+            .first()
+        )
+        if existing is not None:
+            if existing.student_id != current_user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This idempotency key is already in use.",
+                )
+            existing_student = db.get(User, existing.student_id)
+            existing_teacher = db.get(User, existing.teacher_id) if existing.teacher_id else None
+            existing_subject = db.get(Subject, existing.subject_id)
+            db.commit()
+            db.refresh(existing)
+            return BookingDetailRead(
+                id=existing.id,
+                student_id=existing.student_id,
+                student_name=existing_student.full_name if existing_student else "Unknown",
+                teacher_id=existing.teacher_id,
+                teacher_name=existing_teacher.full_name if existing_teacher else None,
+                subject_id=existing.subject_id,
+                subject_name=existing_subject.name if existing_subject else "Unknown",
+                scheduled_at=existing.scheduled_at,
+                duration_minutes=existing.duration_minutes,
+                status=existing.status,
+                price=float(existing.price) if existing.price is not None else None,
+                created_at=existing.created_at,
+                teacher_assignment_status=existing.teacher_assignment_status,
+                idempotency_key=existing.idempotency_key,
+            )
+
     # --------------------------------------------------------
     # Determine free vs paid
     # --------------------------------------------------------
@@ -263,6 +304,12 @@ def create_booking(
             price=price,
             idempotency_key=payload.idempotency_key,
         )
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This booking conflicts with an existing booking.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -397,6 +444,11 @@ def list_my_bookings(
     "/{booking_id}/cancel",
     response_model=BookingRead,
 )
+@router.post(
+    "/{booking_id}/cancel",
+    response_model=BookingRead,
+    include_in_schema=False,
+)
 def cancel_booking(
     booking_id: uuid.UUID,
 
@@ -469,6 +521,58 @@ def cancel_booking(
     db.refresh(booking)
 
     return booking
+
+
+# ============================================================
+# LEGACY/COMPATIBILITY ADMIN ASSIGNMENT ROUTE
+# ============================================================
+
+@router.post(
+    "/{booking_id}/assign-teacher",
+    response_model=TeacherAssignmentRead,
+)
+def assign_teacher_compat(
+    booking_id: uuid.UUID,
+    payload: TeacherAssignmentRequest,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """Compatibility route for clients using the booking-prefixed assignment URL."""
+    booking = db.get(Booking, booking_id)
+    if booking is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+    try:
+        booking = assign_teacher_atomic(
+            db=db,
+            booking=booking,
+            teacher_id=payload.teacher_id,
+            admin_id=current_user.id,
+        )
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This teacher assignment conflicts with an existing assignment.") from exc
+    except ValueError as exc:
+        if str(exc) == "Teacher does not teach this subject.":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+    db.commit()
+    db.refresh(booking)
+    student = db.get(User, booking.student_id)
+    teacher = db.get(User, booking.teacher_id)
+    subject = db.get(Subject, booking.subject_id)
+    return TeacherAssignmentRead(
+        booking_id=booking.id,
+        student_id=booking.student_id,
+        student_name=student.full_name if student else "Unknown",
+        subject_id=booking.subject_id,
+        subject_name=subject.name if subject else "Unknown",
+        teacher_id=booking.teacher_id,
+        teacher_name=teacher.full_name if teacher else "Unknown",
+        scheduled_at=booking.scheduled_at,
+        duration_minutes=booking.duration_minutes,
+        teacher_assignment_status=booking.teacher_assignment_status,
+    )
 
 
 
