@@ -93,9 +93,29 @@ export default function StudentCalendarWidget() {
   const [selectedDate, setSelectedDate] = useState(() => tomorrowDate());
   const [joiningBookingId, setJoiningBookingId] = useState(null);
   const [joinError, setJoinError] = useState("");
-  function canJoinClass(booking) {
+  const [clockNow, setClockNow] = useState(() => Date.now());
+
+  // Refresh the join window while the calendar remains open, so the button
+  // enables itself without requiring the student to reload the page.
+  useEffect(() => {
+    const interval = window.setInterval(() => setClockNow(Date.now()), 15000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  function canJoinClass(booking, now = clockNow) {
     const status = statusOf(booking);
-    return ["confirmed", "in_progress", "ongoing"].includes(status);
+    if (!["confirmed", "in_progress", "ongoing"].includes(status)) return false;
+
+    const joinOpensAt = new Date(booking?.scheduled_at).getTime() - 5 * 60 * 1000;
+    return Number.isFinite(joinOpensAt) && now >= joinOpensAt;
+  }
+
+  function joinButtonLabel(booking) {
+    const status = statusOf(booking);
+    if (status === "completed") return "Class Completed";
+    if (status === "cancelled") return "Class Cancelled";
+    if (!["confirmed", "in_progress", "ongoing"].includes(status)) return "Join Class";
+    return canJoinClass(booking) ? "Join Class" : "Available 5 minutes before class";
   }
 
   async function joinClass(booking) {
@@ -365,9 +385,9 @@ export default function StudentCalendarWidget() {
                           onClick={() => joinClass(booking)}
                           disabled={!canJoinClass(booking) || joiningBookingId !== null}
                           className="rounded-xl bg-brand-red px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                          title={!canJoinClass(booking) ? "This class is not available to join yet." : "Join classroom"}
+                          title={!canJoinClass(booking) ? joinButtonLabel(booking) : "Join classroom"}
                         >
-                          {joiningBookingId === booking.id ? "Joining…" : canJoinClass(booking) ? "Join Class" : status === "completed" ? "Class Completed" : status === "cancelled" ? "Class Cancelled" : "Join Class"}
+                          {joiningBookingId === booking.id ? "Joining…" : joinButtonLabel(booking)}
                         </button>
                       </div>
                     </div>
