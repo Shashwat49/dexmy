@@ -15,10 +15,14 @@ const formatDateTime = (iso) => {
 const initials = (name) =>
   name ? name.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase() : "?";
 
-function getJoinState(booking) {
+function getJoinState(booking, now = Date.now()) {
   if (booking.status === "completed") return { canJoin: false, label: "Class completed" };
   if (booking.status === "cancelled") return { canJoin: false, label: "Class cancelled" };
   if (!["confirmed", "in_progress", "ongoing"].includes(booking.status)) return { canJoin: false, label: "Awaiting payment" };
+  const joinOpensAt = new Date(booking.scheduled_at).getTime() - 5 * 60 * 1000;
+  if (!Number.isFinite(joinOpensAt) || now < joinOpensAt) {
+    return { canJoin: false, label: "Available 5 minutes before class" };
+  }
   return { canJoin: true, label: "Join class" };
 }
 
