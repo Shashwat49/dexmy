@@ -372,29 +372,29 @@ export default function Classroom() {
       const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 460 });
       pipWindowRef.current = pipWindow;
       const pipDoc = pipWindow.document;
-      pipDoc.documentElement.style.cssText = "height:100%;background:#0F1D17;";
-      pipDoc.body.style.cssText = "margin:0;padding:8px;box-sizing:border-box;height:100%;background:#0F1D17;color:#F2ECDD;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:8px;";
+      pipDoc.documentElement.style.cssText = "height:100%;background:#0F1D17;color:#F2ECDD;font-family:\'Work Sans\',sans-serif;";
+      pipDoc.body.style.cssText = "margin:0;padding:8px;box-sizing:border-box;height:100%;background:#0F1D17;color:#F2ECDD;font:13px \'Work Sans\',sans-serif;display:flex;flex-direction:column;gap:8px;";
       const heading = pipDoc.createElement("div");
       heading.textContent = "Dexmy Classroom";
       heading.style.cssText = "font-weight:700;font-size:13px;padding:2px;";
       pipDoc.body.appendChild(heading);
       const createTile = (id, label) => {
         const tile = pipDoc.createElement("section");
-        tile.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid rgba(255,255,255,.28);border-radius:10px;overflow:hidden;background:#152922;";
+        tile.style.cssText = "position:relative;flex:1;min-height:0;border:1px solid rgba(242,236,221,.18);border-radius:10px;overflow:hidden;background:#000;";
         const video = pipDoc.createElement("video");
         video.autoplay = true;
         video.playsInline = true;
         video.muted = true;
-        video.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#24543f;";
+        video.style.cssText = "position:absolute;z-index:1;inset:0;width:100%;height:100%;object-fit:contain;background:#000;";
         video.dataset.dexmyPipSource = id;
         video.dataset.dexmyPipName = label;
         const placeholder = pipDoc.createElement("div");
         placeholder.textContent = label;
-        placeholder.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:#fff;font-size:17px;font-weight:700;background:#24543f;";
+        placeholder.style.cssText = "position:absolute;z-index:0;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:#F2ECDD;font:600 15px \'Work Sans\',sans-serif;background:#000;";
         placeholder.dataset.dexmyPipPlaceholder = "true";
         const caption = pipDoc.createElement("div");
         caption.textContent = label;
-        caption.style.cssText = "position:absolute;left:7px;bottom:7px;padding:4px 7px;border-radius:6px;background:#102c20d9;color:#fff;font-size:11px;font-weight:600;";
+        caption.style.cssText = "position:absolute;z-index:2;left:7px;bottom:7px;padding:4px 7px;border-radius:6px;background:rgba(15,29,23,.86);color:#F2ECDD;font:600 11px \'Work Sans\',sans-serif;";
         tile.append(video, placeholder, caption);
         pipDoc.body.appendChild(tile);
       };
@@ -402,13 +402,13 @@ export default function Classroom() {
       createTile("remote-video", isTeacher ? remoteVideoName : localVideoName);
 
       const controls = pipDoc.createElement("div");
-      controls.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+      controls.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;font-family:\'Work Sans\',sans-serif;";
       [["mic", "Mute"], ["camera", "Camera off"], ["screen", "Stop sharing"]].forEach(([kind, label]) => {
         const button = pipDoc.createElement("button");
         button.type = "button";
         button.dataset.dexmyPipControl = kind;
         button.textContent = label;
-        button.style.cssText = "flex:1;min-width:82px;padding:9px 5px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:11px;font-weight:600;";
+        button.style.cssText = "flex:1;min-width:82px;padding:9px 5px;border:1px solid rgba(242,236,221,.18);border-radius:8px;background:#152922;color:#F2ECDD;font:600 11px \'Work Sans\',sans-serif;cursor:pointer;";
         button.addEventListener("click", () => { void media(kind); });
         controls.appendChild(button);
       });
@@ -423,8 +423,8 @@ export default function Classroom() {
 
       const setPipVisibility = () => {
         if (!pipWindowRef.current || pipWindowRef.current.closed) return;
-        const showPip = document.visibilityState === "hidden" && screenStateRef.current;
-        pipWindow.resizeTo(showPip ? 360 : 1, showPip ? 460 : 1);
+        const showPip = screenStateRef.current;
+        if (showPip) pipWindow.resizeTo(360, 460);
         pipDoc.documentElement.style.visibility = showPip ? "visible" : "hidden";
         pipDoc.body.style.visibility = showPip ? "visible" : "hidden";
       };
@@ -438,7 +438,7 @@ export default function Classroom() {
             if (stream) pipVideo.play().catch(() => {});
             else pipVideo.pause();
           }
-          const hasLiveVideo = Boolean(stream?.getVideoTracks?.().some((track) => track.readyState === "live" && track.enabled));
+          const hasLiveVideo = Boolean(stream?.getVideoTracks?.().some((track) => track.readyState === "live" && track.enabled) && pipVideo.readyState >= 2 && pipVideo.videoWidth > 0);
           pipVideo.style.visibility = hasLiveVideo ? "visible" : "hidden";
           const placeholder = pipVideo.parentElement?.querySelector('[data-dexmy-pip-placeholder="true"]');
           if (placeholder) {
@@ -456,22 +456,29 @@ export default function Classroom() {
           else pipAudio.pause();
         }
         const labels = {
-          mic: micStateRef.current ? "Mute mic" : "Unmute mic",
-          camera: cameraStateRef.current ? "Camera off" : "Camera on",
-          screen: "Stop sharing",
+          mic: micStateRef.current ? "Mic: On" : "Mic: Off",
+          camera: cameraStateRef.current ? "Video: On" : "Video: Off",
+          screen: screenStateRef.current ? "Stop sharing" : "Share screen",
         };
         controls.querySelectorAll("button[data-dexmy-pip-control]").forEach((button) => {
           const kind = button.dataset.dexmyPipControl;
           button.textContent = labels[kind];
-          button.disabled = kind === "screen" ? !screen : false;
+          button.dataset.active = String(kind === "mic" ? micStateRef.current : kind === "camera" ? cameraStateRef.current : screenStateRef.current);
+          button.setAttribute("aria-pressed", button.dataset.active);
+          button.style.background = button.dataset.active === "true" ? "#E4271C" : "#152922";
+          button.disabled = kind === "screen" ? !screenStateRef.current : false;
         });
       };
       pipVisibilityHandlerRef.current = setPipVisibility;
       document.addEventListener("visibilitychange", setPipVisibility);
       syncVideos();
-      pipWindow.resizeTo(1, 1);
-      pipDoc.documentElement.style.visibility = "hidden";
-      pipDoc.body.style.visibility = "hidden";
+      // Keep the PiP window visible as soon as screen sharing starts. Hiding it
+      // until the next visibilitychange caused the first share to appear delayed.
+      if (screenStateRef.current) {
+        pipWindow.resizeTo(360, 460);
+        pipDoc.documentElement.style.visibility = "visible";
+        pipDoc.body.style.visibility = "visible";
+      }
       pipSyncIntervalRef.current = window.setInterval(syncVideos, 350);
       pipWindow.addEventListener("pagehide", () => {
         document.removeEventListener("visibilitychange", setPipVisibility);
@@ -1195,7 +1202,7 @@ export default function Classroom() {
     }
   };
   const isChatImage = (fileName = "") => /\.(apng|avif|gif|jpe?g|png|webp|bmp|svg)$/i.test(fileName.split("?")[0]);
-  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "screen") { const currentShare = participant.getTrackPublication?.(Track.Source.ScreenShare); const isStartingShare = !(currentShare?.track && !currentShare.isMuted); if (isStartingShare && !pipWindowRef.current) { pipPreparingForShareRef.current = true; void openClassroomPictureInPicture(); } } if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); screenStateRef.current = next; pipPreparingForShareRef.current = false; pipVisibilityHandlerRef.current?.(); if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { if (kind === "screen") { pipPreparingForShareRef.current = false; if (pipWindowRef.current && !pipWindowRef.current.closed && !screenStateRef.current) pipWindowRef.current.close(); } if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
+  const media = async (kind) => { const participant = roomRef.current?.localParticipant; if (!participant || mediaBusyRef.current) return; if (kind === "screen") { const currentShare = participant.getTrackPublication?.(Track.Source.ScreenShare); const isStartingShare = !(currentShare?.track && !currentShare.isMuted); if (isStartingShare && !pipWindowRef.current) { pipPreparingForShareRef.current = true; void openClassroomPictureInPicture(); } } if (kind === "mic" && !isTeacher && !permissions.mic) return setNotice("Microphone permission is disabled."); if (kind === "camera" && !isTeacher && !permissions.camera) return setNotice("Camera permission is disabled."); mediaBusyRef.current = true; try { if (kind === "mic") { const publication = participant.getTrackPublication?.(Track.Source.Microphone); const next = !(publication?.track && !publication.isMuted); await participant.setMicrophoneEnabled(next, selectedMicrophoneId ? { deviceId: selectedMicrophoneId } : undefined); micStateRef.current = next; setMic(next); } else if (kind === "camera") { const publication = participant.getTrackPublication?.(Track.Source.Camera); const next = !(publication?.track && !publication.isMuted); await participant.setCameraEnabled(next, selectedCameraId ? { deviceId: selectedCameraId } : undefined); cameraStateRef.current = next; setCamera(next); } else if (kind === "screen") { const publication = participant.getTrackPublication?.(Track.Source.ScreenShare); const next = !(publication?.track && !publication.isMuted); await participant.setScreenShareEnabled(next, { contentHint: "detail", selfBrowserSurface: "exclude" }); setScreen(next); screenStateRef.current = next; pipPreparingForShareRef.current = false; if (next) { pipVisibilityHandlerRef.current?.(); if (pipWindowRef.current && !pipWindowRef.current.closed) { pipWindowRef.current.resizeTo(360, 460); pipWindowRef.current.document.documentElement.style.visibility = "visible"; pipWindowRef.current.document.body.style.visibility = "visible"; } } else pipVisibilityHandlerRef.current?.(); if (!next && pipWindowRef.current && !pipWindowRef.current.closed) pipWindowRef.current.close(); } } catch (error) { if (kind === "screen") { pipPreparingForShareRef.current = false; if (pipWindowRef.current && !pipWindowRef.current.closed && !screenStateRef.current) pipWindowRef.current.close(); } if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") setNotice("Camera/microphone access was blocked. Please allow the device permission in your browser and try again."); else setNotice(error?.message || "Could not change media."); } finally { mediaBusyRef.current = false; } };
   useEffect(() => {
     if (!hasEntered || !sessionId || !user || !wsUrl) return;
     disposedRef.current = false;
