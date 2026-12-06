@@ -340,6 +340,7 @@ export default function Classroom() {
   permissionsRef.current = permissions;
   const [classTitle, setClassTitle] = useState("Class"), [showPermissions, setShowPermissions] = useState(false), [confirmEnd, setConfirmEnd] = useState(false), [showNoShowPrompt, setShowNoShowPrompt] = useState(false), [showReview, setShowReview] = useState(false);
   const classFinalizedRef = useRef(false);
+  const autoEndStartedRef = useRef(false);
   const [hasEntered, setHasEntered] = useState(false), [cameraDevices, setCameraDevices] = useState([]), [microphoneDevices, setMicrophoneDevices] = useState([]), [selectedCameraId, setSelectedCameraId] = useState(""), [selectedMicrophoneId, setSelectedMicrophoneId] = useState(""), [deviceError, setDeviceError] = useState("");
   const previewRef = useRef(null), previewStreamRef = useRef(null);
   const screenShareActive = screen || remoteScreen;
@@ -2322,6 +2323,24 @@ export default function Classroom() {
       setNotice(error.response?.data?.detail || "Could not end class.");
     }
   };
+  // Browser-side safety net: when the countdown reaches zero, use the same
+  // server-side end flow so the session and review state are finalized together.
+  // The backend timer may win this race; its session_ended event is also handled.
+  useEffect(() => {
+    if (
+      !isTeacher ||
+      !hasEntered ||
+      !timerRunning ||
+      timer !== 0 ||
+      ending ||
+      classFinalizedRef.current ||
+      autoEndStartedRef.current
+    ) return;
+
+    autoEndStartedRef.current = true;
+    endClass();
+  }, [isTeacher, hasEntered, timerRunning, timer, ending]);
+
   const controlsAllowed = timerRunning && timer !== null && timer > 0 && timer <= 300;
   const localVideoName = user?.name || user?.full_name || user?.display_name || user?.email || (isTeacher ? "Teacher" : "Student");
   const remoteVideoName = peerName || (isTeacher ? "Student" : "Teacher");
