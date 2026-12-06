@@ -372,6 +372,10 @@ export default function Classroom() {
       const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 460 });
       pipWindowRef.current = pipWindow;
       const pipDoc = pipWindow.document;
+      const pipFont = pipDoc.createElement("link");
+      pipFont.rel = "stylesheet";
+      pipFont.href = "https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap";
+      pipDoc.head.appendChild(pipFont);
       pipDoc.documentElement.style.cssText = "height:100%;background:#0F1D17;color:#F2ECDD;font-family:\'Work Sans\',sans-serif;";
       pipDoc.body.style.cssText = "margin:0;padding:8px;box-sizing:border-box;height:100%;background:#0F1D17;color:#F2ECDD;font:13px \'Work Sans\',sans-serif;display:flex;flex-direction:column;gap:8px;";
       const heading = pipDoc.createElement("div");
